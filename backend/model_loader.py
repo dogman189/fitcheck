@@ -14,13 +14,25 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_MODEL_PATH = os.path.join(_REPO_ROOT, "models", "compat.keras")
 
 
+class ModelLoadError(Exception):
+    """The model file exists but could not be loaded (corrupt/truncated)."""
+
+
 def model_path() -> str:
     """Where the backend looks for the exported model."""
     return os.environ.get("FITCHECK_MODEL_PATH", DEFAULT_MODEL_PATH)
 
 
 def load_model(path: str):
-    """Load the exported model; returns None if the file is missing."""
+    """Load the exported model; returns None if the file is missing.
+
+    Raises ModelLoadError if the file exists but fails to load (e.g. a
+    truncated Drive download), so callers report "model unavailable"
+    instead of blaming the user's upload (Review Focus #3).
+    """
     if not os.path.exists(path):
         return None
-    return keras.models.load_model(path)
+    try:
+        return keras.models.load_model(path)
+    except Exception as exc:
+        raise ModelLoadError(f"{path}: {exc}") from exc

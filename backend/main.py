@@ -15,6 +15,10 @@ from backend import model_loader, suggestions
 from fitcheck_ml import aggregate, features, perception, rating
 from fitcheck_ml.model import score_pair
 
+class InvalidUploadError(Exception):
+    """The uploaded bytes are not a decodable image."""
+
+
 app = FastAPI(title="fitcheck")
 
 # The Electron renderer loads from a file:// origin; without CORS headers the
@@ -31,10 +35,19 @@ _model_cache: dict = {}
 
 
 def _get_model():
-    """Load (and cache per path) the exported model; 503 if missing."""
+    """Load (and cache per path) the exported model; 503 if missing/corrupt."""
     path = model_loader.model_path()
     if path not in _model_cache:
-        loaded = model_loader.load_model(path)
+        try:
+            loaded = model_loader.load_model(path)
+        except model_loader.ModelLoadError:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"model unavailable: the model at {path} could not be "
+                    "loaded — re-export from Colab and replace the file."
+                ),
+            )
         if loaded is None:
             raise HTTPException(
                 status_code=503,
@@ -61,7 +74,7 @@ def run_pipeline(image_bytes: bytes) -> dict:
     """Rate one outfit photo: perceive -> score pairs -> aggregate -> rating + tips."""
     rgb = _decode(image_bytes)
     if rgb is None:
-        raise ValueError("upload is not a valid image")
+        raise InvalidUploadError("upload is not a valid image")
 
     model = _get_model()
     embeddings = perception.embed_outfit(rgb)
@@ -87,12 +100,12 @@ async def rate(image: UploadFile = File(...)):
     """Accept a multipart image upload; return score/rating/suggestions.
 
     Invalid or corrupt uploads -> 400 (Review Focus #1);
-    missing exported model -> 503 (Review Focus #3).
+    missing or unreadable exported model -> 503 (Review Focus #3).
     """
     data = await image.read()
     if not data:
         raise HTTPException(status_code=400, detail="empty upload")
     try:
         return run_pipeline(data)
-    except ValueError:
+    except InvalidUploadError:
         raise HTTPException(status_code=400, detail="upload is not a valid image")

@@ -38,3 +38,14 @@ def test_rate_response_allows_cross_origin(monkeypatch, tmp_path):
     )
     assert r.status_code == 200
     assert r.headers.get("access-control-allow-origin") == "*"
+
+def test_corrupt_model_reports_unavailable(monkeypatch, tmp_path):
+    # Review Focus #3 (corrupt variant, final-review I1): a garbage or
+    # truncated model file must surface as a clear model-unavailable 503,
+    # never blame the user's photo with a 400.
+    bad = tmp_path / "compat.keras"
+    bad.write_bytes(b"this is not a keras model")
+    monkeypatch.setenv("FITCHECK_MODEL_PATH", str(bad))
+    r = TestClient(app).post("/rate", files={"image": ("o.png", _png_bytes(), "image/png")})
+    assert r.status_code == 503
+    assert "model" in r.json()["detail"].lower()
