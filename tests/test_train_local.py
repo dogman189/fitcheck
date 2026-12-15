@@ -46,12 +46,16 @@ def test_load_checkpoint_missing_returns_empty(tmp_path):
     assert mod.load_checkpoint(tmp_path / "nope.npz") == {}
 
 
-def test_load_dataset_rows_passes_config(monkeypatch):
+def test_load_dataset_rows_passes_config_and_unions_splits(monkeypatch):
     # The Hub dataset ships two configs (nondisjoint/disjoint) and
     # load_dataset raises "Config name is missing" without one — hit on the
     # first Colab run (4400927 fixed pairs.py + the notebook). The Windows
     # trainer loads the dataset directly for embeddings; it must pass the
-    # config too or the first run fails the same way.
+    # config too. It must ALSO union every split: outfits come from all
+    # nondisjoint/*.json (train/valid/test — see pairs.load_polyvore), and
+    # the nondisjoint splits share items, so embedding only the train parquet
+    # would leave valid/test outfit items without embeddings (train() would
+    # silently skip those pairs).
     import datasets
 
     mod = _load_trainer()
@@ -61,23 +65,34 @@ def test_load_dataset_rows_passes_config(monkeypatch):
     class FakeRows:
         column_names = ["item_id", "image"]
 
+        def __init__(self, tag):
+            self.tag = tag
+
         def __iter__(self):
-            return iter([])
+            return iter([{"item_id": f"{self.tag}1"}, {"item_id": f"{self.tag}2"}])
 
     class FakeDS:
         def __init__(self, *args, **kwargs):
             seen["args"] = args
 
         def __iter__(self):
-            return iter(["train"])
+            return iter(["train", "validation", "test"])
 
         def __getitem__(self, key):
-            return FakeRows()
+            return FakeRows(key)
 
     monkeypatch.setattr(datasets, "load_dataset", FakeDS)
     rows = mod._load_dataset_rows("/tmp/unused-cache")
     assert seen["args"][1] == "nondisjoint"
-    assert isinstance(rows, FakeRows)
+    assert rows.column_names == ["item_id", "image"]
+    assert [r["item_id"] for r in rows] == [
+        "train1",
+        "train2",
+        "validation1",
+        "validation2",
+        "test1",
+        "test2",
+    ]
 
 
 def test_train_and_export_synthetic(tmp_path):

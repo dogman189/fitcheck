@@ -110,8 +110,29 @@ def _hf_token() -> str:
         return input("HF token (dataset is gated; see README): ").strip()
 
 
+class _AllSplitsRows:
+    """Lazy row view over every split of one config.
+
+    Outfit structure comes from ALL <config>/*.json files (pairs.
+    load_polyvore), so embeddings must cover items from every parquet split
+    too. The nondisjoint splits share items across splits; the embedding
+    loop's done/pending check makes this union deduplicated by item_id.
+    """
+
+    def __init__(self, splits):
+        self._splits = splits
+
+    @property
+    def column_names(self):
+        return self._splits[0].column_names
+
+    def __iter__(self):
+        for rows in self._splits:
+            yield from rows
+
+
 def _load_dataset_rows(cache_dir: str):
-    """Load the gated Polyvore dataset and return its first split's rows.
+    """Load the gated Polyvore dataset and return rows from ALL its splits.
 
     A config name is mandatory — the Hub ships nondisjoint/disjoint variants
     and load_dataset raises "Config name is missing" without one (hit on the
@@ -122,7 +143,7 @@ def _load_dataset_rows(cache_dir: str):
     from fitcheck_ml.pairs import DEFAULT_CONFIG
 
     ds = load_dataset(DATASET_ID, DEFAULT_CONFIG, cache_dir=cache_dir)
-    return ds[next(iter(ds))]
+    return _AllSplitsRows([ds[s] for s in ds])
 
 
 def main() -> None:

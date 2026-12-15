@@ -8,8 +8,13 @@ negative pair. Schema verified against the official dataset parser
 
 NOTE: the HuggingFace mirror (mvasil/polyvore-outfits) is GATED — access must
 be requested with an institutional/research email and a HF token is needed to
-download (done on Colab in Task 6, never locally; the data is public Polyvore
-content, no privacy concern). A Kaggle mirror is the documented fallback.
+download (the data is public Polyvore content, no privacy concern). A Kaggle
+mirror is the documented fallback. The mirror stores TWO views of the same
+data, which tripped up the first non-Colab run: data/<config>/<split>.parquet
+is a flat item_id+image table (the only image source — the repo has no
+images/ folder), while the outfit structure lives in the raw
+<config>/<split>.json files (official format). load_polyvore therefore reads
+the JSON files via hf_hub_download, not load_dataset.
 """
 
 import itertools
@@ -64,35 +69,55 @@ def generate_pairs(outfits: dict, seed: int = 0) -> tuple:
     return pos, neg
 
 
+_OUTFIT_SPLITS = ("train", "valid", "test")
+
+
 def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
     """Download the Polyvore Outfits dataset and return outfit_id -> [item_ids].
 
-    Requires HF access approval + token for the gated dataset (Colab only).
-    The dataset has two configs (nondisjoint/disjoint); a config name is
-    mandatory — load_dataset raises ValueError without one.
-    Raises RuntimeError with the actual column names if the schema differs
-    from the verified one, so the Colab notebook can adapt with full context.
+    Requires HF access approval + token for the gated dataset. The outfit
+    structure comes from the raw <config>/<split>.json files (official
+    format: a JSON array of {"set_id": ..., "items": [{"item_id": ...}, ...]})
+    fetched with hf_hub_download — NOT from load_dataset, which returns the
+    flat parquet image view (item_id+image, no outfit info; see module NOTE).
+    The config names both the JSON folder and the parquet view; nondisjoint
+    splits may repeat an outfit, so the first occurrence wins.
+    Raises RuntimeError with context if the JSON shape is unexpected.
     """
-    from datasets import load_dataset
+    import json
 
-    ds = load_dataset(DATASET_ID, config, cache_dir=cache_dir)
-    split = next(iter(ds))
-    rows = ds[split]
-    cols = rows.column_names
+    from huggingface_hub import hf_hub_download
 
     outfits: dict = {}
-    if "set_id" in cols and "items" in cols:  # one row per outfit
-        for row in rows:
-            outfits[str(row["set_id"])] = [
-                it["item_id"] if isinstance(it, dict) else str(it)
-                for it in row["items"]
-            ]
-    elif "set_id" in cols and "item_id" in cols:  # one row per item
-        for row in rows:
-            outfits.setdefault(str(row["set_id"]), []).append(str(row["item_id"]))
-    else:
-        raise RuntimeError(
-            f"unexpected {DATASET_ID} columns: {cols}; "
-            "expected set_id + items (or set_id + item_id)"
+    for split in _OUTFIT_SPLITS:
+        filename = f"{config}/{split}.json"
+        path = hf_hub_download(
+            repo_id=DATASET_ID,
+            filename=filename,
+            repo_type="dataset",
+            cache_dir=cache_dir,
         )
+        with open(path) as f:
+            data = json.load(f)
+        if not isinstance(data, list):
+            raise RuntimeError(
+                f"unexpected {DATASET_ID} {filename}: expected a JSON list of "
+                f"outfits, got {type(data).__name__}"
+            )
+        for outfit in data:
+            if not isinstance(outfit, dict) or "set_id" not in outfit or "items" not in outfit:
+                keys = sorted(outfit) if isinstance(outfit, dict) else type(outfit).__name__
+                raise RuntimeError(
+                    f"unexpected {DATASET_ID} {filename} outfit keys: {keys}; "
+                    "expected set_id + items"
+                )
+            sid = str(outfit["set_id"])
+            if sid in outfits:
+                continue
+            outfits[sid] = [
+                it["item_id"] if isinstance(it, dict) else str(it)
+                for it in outfit["items"]
+            ]
+    if not outfits:
+        raise RuntimeError(f"no outfits parsed from {DATASET_ID} config {config!r}")
     return outfits
