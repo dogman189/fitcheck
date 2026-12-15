@@ -15,6 +15,11 @@ from . import embedding
 
 _MAX_REGIONS = 4
 _BOUNDARY_THRESHOLD = 20.0
+# Minimum grayscale std for the midpoint fallback: below this the image is
+# effectively uniform (blank/solid) and must stay a single region
+# (Review Focus #2); above it, a "no boundary found" result is a low-contrast
+# outfit rather than an empty photo (final review I4).
+_MIN_CONTENT_STD = 1.0
 
 
 def _to_rgb(image: np.ndarray) -> np.ndarray:
@@ -30,6 +35,11 @@ def segment_garments(image: np.ndarray) -> list[np.ndarray]:
     above. Strongest jumps win; candidates too close together are suppressed;
     at most _MAX_REGIONS bands are returned. Blank/solid images yield one
     region (the whole image).
+
+    Fallback: if no jump cleared the threshold but the photo clearly has
+    content (grayscale std >= _MIN_CONTENT_STD), split at the midpoint so a
+    dark-on-dark outfit still yields a pair for the compatibility model
+    instead of a forced 0/10 that no amount of training can fix (I4).
     """
     rgb = _to_rgb(image)
     h = rgb.shape[0]
@@ -49,6 +59,9 @@ def segment_garments(image: np.ndarray) -> list[np.ndarray]:
         picked.append(int(i))
         if len(picked) >= _MAX_REGIONS - 1:
             break
+
+    if not picked and h >= 4 and cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).std() > _MIN_CONTENT_STD:
+        picked.append(h // 2)
 
     edges = [0] + [p + 1 for p in sorted(picked)] + [h]
     return [rgb[edges[i]:edges[i + 1]] for i in range(len(edges) - 1)]
