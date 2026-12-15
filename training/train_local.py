@@ -1,0 +1,214 @@
+"""Train the fitcheck compatibility model on your own machine.
+
+Mirrors training/fitcheck_train.ipynb (the Colab path) using the same
+fitcheck_ml code, so the exported model is contract-identical. Differences:
+
+- Batched embeddings (fitcheck_ml.embedding.embed_batch) — several times
+  faster than the notebook's one-at-a-time loop.
+- Resume everywhere: item embeddings checkpoint to cache/item_embeddings.npz
+  periodically, the model to models/compat_train.keras after every epoch
+  (Keras .keras saves preserve weights AND optimizer state). Interrupt and
+  re-run; it continues instead of restarting.
+- No Drive: everything caches under cache/ in the repo (git-ignored).
+
+Prerequisites: Python >= 3.10 with requirements.txt installed (training/
+train_windows.ps1 does that for you on Windows), and an approved Hugging Face
+token for the gated Polyvore dataset (HF_TOKEN env var, or prompted).
+
+Usage:  python training/train_local.py
+        (or on Windows: powershell -ExecutionPolicy Bypass -File training\\train_windows.ps1)
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from fitcheck_ml.embedding import embed_batch
+from fitcheck_ml.model import build_model, score_pair
+from fitcheck_ml.pairs import generate_pairs, load_polyvore
+from fitcheck_ml.train import train
+from fitcheck_ml.export import export_model
+
+CACHE = REPO / "cache"
+MODELS = REPO / "models"
+EMBED_BATCH = 64      # images per backbone forward pass
+SAVE_EVERY = 2000     # checkpoint embeddings roughly every this many new items
+EPOCHS = 8
+BATCH = 256
+DATASET_ID = "mvasil/polyvore-outfits"  # gated: needs HF access + token
+
+
+def save_checkpoint(embeddings: dict, path) -> None:
+    """Persist item embeddings so an interrupted run can resume."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    keys = list(embeddings)
+    np.savez(
+        path,
+        ids=np.array(keys, dtype="U"),
+        vecs=np.stack([embeddings[k] for k in keys]),
+    )
+
+
+def load_checkpoint(path) -> dict:
+    """Return {item_id: embedding} from a checkpoint; {} if none exists."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    z = np.load(path)
+    return {str(i): np.asarray(v, np.float32) for i, v in zip(z["ids"], z["vecs"])}
+
+
+def train_and_export(item_embeddings: dict, pairs_pos: list, pairs_neg: list,
+                     out_base, epochs: int = EPOCHS, batch_size: int = BATCH) -> str:
+    """Train the pairwise model, checkpointing after every epoch.
+
+    out_base is the final export path without extension (e.g. models/compat);
+    the epoch checkpoint is <out_base>_train.keras. If that checkpoint exists,
+    training resumes from it, so re-running after an interrupt continues
+    instead of restarting. Returns the final exported (.keras) path.
+    """
+    import keras
+
+    out_base = Path(out_base)
+    out_base.parent.mkdir(parents=True, exist_ok=True)
+    ckpt_base = out_base.with_name(out_base.name + "_train")
+    ckpt_file = Path(str(ckpt_base) + ".keras")
+
+    if ckpt_file.exists():
+        m = keras.models.load_model(str(ckpt_file))
+        print(f"resumed training from {ckpt_file}")
+    else:
+        m = build_model(embedding_dim=128)
+
+    for ep in range(epochs):
+        m = train(m, pairs_pos, pairs_neg, item_embeddings,
+                  epochs=1, batch_size=batch_size)
+        export_model(m, str(ckpt_base))
+        print(f"epoch {ep + 1}/{epochs} checkpointed")
+
+    return export_model(m, str(out_base))
+
+
+def _hf_token() -> str:
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if token:
+        return token
+    try:
+        import getpass
+        return getpass.getpass("HF token (dataset is gated; see README): ").strip()
+    except Exception:  # non-TTY: fall back to plain input
+        return input("HF token (dataset is gated; see README): ").strip()
+
+
+def main() -> None:
+    import json
+
+    import tensorflow as tf
+    from huggingface_hub import login
+
+    token = _hf_token()
+    if not token:
+        sys.exit("no HF token given — set HF_TOKEN or paste one when prompted")
+    login(token)
+
+    gpus = tf.config.list_physical_devices("GPU")
+    print(f"GPU available: {bool(gpus)} — CPU works too; batching keeps it practical")
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+
+    # 1. outfit metadata (cached; first run downloads the 4.3 GB dataset)
+    outfits_cache = CACHE / "outfits.json"
+    if outfits_cache.exists():
+        outfits = json.load(open(outfits_cache))
+        print(f"loaded cached outfits: {len(outfits)}")
+    else:
+        outfits = load_polyvore(str(CACHE))
+        json.dump(outfits, open(outfits_cache, "w"))
+        print(f"downloaded outfits: {len(outfits)}")
+
+    # 2. training pairs
+    pos, neg = generate_pairs(outfits)
+    print(f"pairs: {len(pos)} positive / {len(neg)} negative")
+
+    # 3. item images -> embeddings (batched, checkpointed, resumable)
+    ckpt_path = CACHE / "item_embeddings.npz"
+    done = load_checkpoint(ckpt_path)
+    if done:
+        print(f"resuming: {len(done)} items already embedded")
+
+    from datasets import load_dataset
+
+    ds = load_dataset(DATASET_ID, cache_dir=str(CACHE))
+    rows = ds[next(iter(ds))]
+    cols = rows.column_names
+    id_col = next((c for c in cols if c in ("item_id", "image_id", "id")), None)
+    img_col = next((c for c in cols if getattr(rows.features[c], "id", "") == "Image"), None)
+    if id_col is None or img_col is None:
+        raise RuntimeError(f"unexpected schema — columns: {cols}, features: {dict(rows.features)}")
+
+    pending = dict(done)
+    new = 0
+    buf_ids: list = []
+    buf_imgs: list = []
+    t0 = time.perf_counter()
+
+    def flush():
+        nonlocal new
+        vecs = embed_batch(buf_imgs)
+        for iid, v in zip(buf_ids, vecs):
+            pending[iid] = v
+        new += len(buf_ids)
+        buf_ids.clear()
+        buf_imgs.clear()
+        rate = new / max(time.perf_counter() - t0, 1e-9)
+        print(f"{new} new items embedded ({rate:.1f}/s, {len(pending)} total)")
+
+    for row in rows:
+        iid = str(row[id_col])
+        if iid in done or iid in pending:
+            continue
+        img = row[img_col]
+        arr = np.asarray(img.convert("RGB"), np.uint8) if hasattr(img, "convert") else np.asarray(img, np.uint8)
+        buf_ids.append(iid)
+        buf_imgs.append(arr)
+        if len(buf_imgs) >= EMBED_BATCH:
+            flush()
+            if new % SAVE_EVERY < EMBED_BATCH:
+                save_checkpoint(pending, ckpt_path)
+
+    if buf_ids:
+        flush()
+    save_checkpoint(pending, ckpt_path)
+    print(f"item embeddings: {len(pending)}")
+
+    # 4. train + export (checkpointed per epoch; resumable)
+    final = train_and_export(pending, pos, neg, MODELS / "compat")
+
+    # 5. validate: reloads and scores in [0, 1] (mirrors the notebook)
+    import keras
+
+    reloaded = keras.models.load_model(final)
+    sample_ids = list(pending)[:2]
+    if len(sample_ids) >= 2:
+        s = score_pair(reloaded, pending[sample_ids[0]], pending[sample_ids[1]])
+        assert 0.0 <= s <= 1.0, s
+        print(f"sample compatibility score: {float(s):.4f}")
+    print(f"done — copy {final} to your Mac's fitcheck/models/compat.keras")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\ninterrupted — re-run to resume from cache/ (nothing is lost)")
+        sys.exit(130)

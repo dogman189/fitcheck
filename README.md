@@ -81,6 +81,22 @@ export_model(build_model(embedding_dim=128), 'models/compat')"
    **`models/compat.keras`** in this repo (the exact path the backend loads;
    override with `FITCHECK_MODEL_PATH` if you keep it elsewhere).
 
+**Option C — train on your own Windows PC (no Colab).** Copy this repo to the
+PC and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File training\train_windows.ps1
+```
+
+It finds Python 3.10+, creates `.venv`, installs dependencies, and runs
+`training/train_local.py`: batched embeddings (faster than the notebook's
+one-at-a-time loop), resumes from `cache/` if interrupted, trains 8 epochs,
+and exports `models/compat.keras` — copy that file back into this repo. The
+dataset is the same gated Polyvore set, so you need the HF access approval +
+token (the trainer prompts for it, or set `HF_TOKEN`). CPU-only is fine
+(~1–2 h for 261k items); an NVIDIA GPU with CUDA is used automatically. The
+trainer also runs on macOS/Linux: `python training/train_local.py`.
+
 Dataset citation (license requires it): Vasileva et al., *Learning
 Type-Aware Embeddings for Fashion Compatibility*, ECCV 2018 —
 https://arxiv.org/abs/1803.09196

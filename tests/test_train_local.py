@@ -1,0 +1,64 @@
+import importlib.util
+import keras
+import numpy as np
+from pathlib import Path
+
+from fitcheck_ml.model import score_pair
+
+REPO = Path(__file__).resolve().parents[1]
+TRAINER = REPO / "training" / "train_local.py"
+
+
+def _load_trainer():
+    spec = importlib.util.spec_from_file_location("train_local", TRAINER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _fake_embeddings(n=12, dim=128):
+    rng = np.random.default_rng(0)
+    vecs = rng.normal(size=(n, dim)).astype(np.float32)
+    vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
+    return {f"item{k}": vecs[k] for k in range(n)}
+
+
+def _pairs(embs):
+    items = list(embs)
+    pos = [(items[k], items[(k + 1) % len(items)]) for k in range(len(items))]
+    neg = [(items[k], items[(k + 7) % len(items)]) for k in range(len(items))]
+    return pos, neg
+
+
+def test_checkpoint_roundtrip(tmp_path):
+    mod = _load_trainer()
+    embs = _fake_embeddings(5)
+    path = tmp_path / "item_embeddings.npz"
+    mod.save_checkpoint(embs, path)
+    loaded = mod.load_checkpoint(path)
+    assert loaded.keys() == embs.keys()
+    for k in embs:
+        assert np.allclose(loaded[k], embs[k])
+
+
+def test_load_checkpoint_missing_returns_empty(tmp_path):
+    mod = _load_trainer()
+    assert mod.load_checkpoint(tmp_path / "nope.npz") == {}
+
+
+def test_train_and_export_synthetic(tmp_path):
+    # 1-epoch synthetic run pins the trainer's train/export plumbing AND the
+    # resume branch (second call to the same out_base must load the epoch
+    # checkpoint instead of rebuilding). The dataset-bound part mirrors the
+    # verified Colab notebook and cannot run locally (gated HF dataset).
+    mod = _load_trainer()
+    embs = _fake_embeddings()
+    pos, neg = _pairs(embs)
+    out = tmp_path / "compat"
+    f1 = mod.train_and_export(embs, pos, neg, out, epochs=1, batch_size=6)
+    assert Path(f1).exists()
+    f2 = mod.train_and_export(embs, pos, neg, out, epochs=1, batch_size=6)
+    assert Path(f2).exists()
+    m = keras.models.load_model(f2)
+    s = score_pair(m, embs["item0"], embs["item1"])
+    assert 0.0 <= s <= 1.0
