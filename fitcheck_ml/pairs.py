@@ -16,6 +16,11 @@ import itertools
 import random
 
 DATASET_ID = "mvasil/polyvore-outfits"
+# The Hub dataset ships two configs (nondisjoint/disjoint) and load_dataset
+# raises "Config name is missing" without one (hit on the first Colab run).
+# nondisjoint = the easier outfit-level split; disjoint is the card's pick
+# for fair generalization assessment, which this MVP does not run.
+DEFAULT_CONFIG = "nondisjoint"
 _MAX_NEGATIVES = 50_000
 _MAX_EXHAUSTIVE_OUTFITS = 100  # enumerate all cross pairs below this many outfits
 
@@ -59,16 +64,18 @@ def generate_pairs(outfits: dict, seed: int = 0) -> tuple:
     return pos, neg
 
 
-def load_polyvore(cache_dir: str) -> dict:
+def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
     """Download the Polyvore Outfits dataset and return outfit_id -> [item_ids].
 
     Requires HF access approval + token for the gated dataset (Colab only).
+    The dataset has two configs (nondisjoint/disjoint); a config name is
+    mandatory — load_dataset raises ValueError without one.
     Raises RuntimeError with the actual column names if the schema differs
     from the verified one, so the Colab notebook can adapt with full context.
     """
     from datasets import load_dataset
 
-    ds = load_dataset(DATASET_ID, cache_dir=cache_dir)
+    ds = load_dataset(DATASET_ID, config, cache_dir=cache_dir)
     split = next(iter(ds))
     rows = ds[split]
     cols = rows.column_names
