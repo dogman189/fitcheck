@@ -12,7 +12,7 @@ const PYTHON = path.join(ROOT, ".venv", "bin", "python");
 // TensorFlow's first import can be slow; give it a generous but bounded wait.
 const READY_TIMEOUT_MS = 120_000;
 
-const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+const { watchBackendReady } = require("./backend_stream");
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -56,21 +56,11 @@ function startBackend(win) {
   }
   backendChild = child;
 
-  let stderr = "";
-  let announced = false;
-
-  child.stdout.on("data", (chunk) => {
-    const text = stripAnsi(chunk.toString());
-    const m = text.match(/Uvicorn running on http:\/\/127\.0\.0\.1:(\d+)/);
-    if (m && !announced) {
-      announced = true;
-      win.webContents.send("backend-ready", Number(m[1]));
-    }
-  });
-
-  child.stderr.on("data", (d) => {
-    stderr += d.toString();
-    if (stderr.length > 8000) stderr = stderr.slice(-8000);
+  // uvicorn logs its ready line to stderr, so the watcher inspects both
+  // pipes (final-review C1) and keeps a capped stderr tail for the exit
+  // diagnostic below.
+  const stream = watchBackendReady(child, (port) => {
+    if (win && !win.isDestroyed()) win.webContents.send("backend-ready", port);
   });
 
   // Spawn failure (missing venv python, permissions, ...).
@@ -80,8 +70,8 @@ function startBackend(win) {
 
   // Backend died before announcing its port (bad deps, crash, ...).
   child.on("exit", (code, signal) => {
-    if (!announced) {
-      const tail = stderr.trim().split("\n").slice(-6).join("\n");
+    if (!stream.ready) {
+      const tail = stream.stderr.trim().split("\n").slice(-6).join("\n");
       sendError(
         win,
         `Backend exited before it was ready (code ${code ?? "signal " + signal}).` +
@@ -93,7 +83,7 @@ function startBackend(win) {
 
   // Hung backend: surface an error instead of waiting forever.
   setTimeout(() => {
-    if (!announced && backendChild === child) {
+    if (!stream.ready && backendChild === child) {
       child.kill("SIGTERM");
       sendError(
         win,
