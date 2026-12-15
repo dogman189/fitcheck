@@ -50,7 +50,11 @@ def train(
     X_b = np.asarray(rows_b, dtype=np.float32)
     y = np.asarray(labels, dtype=np.float32)
 
-    model.compile(optimizer="adam", loss="binary_crossentropy")
+    # Guard: the Colab notebook calls train() once per epoch for Drive
+    # checkpoints; recompiling on every call would reset the optimizer's
+    # momentum/variance state between epochs (final review I2).
+    if not getattr(model, "compiled", False):
+        model.compile(optimizer="adam", loss="binary_crossentropy")
 
     rng = np.random.default_rng(seed)
     n = len(y)
