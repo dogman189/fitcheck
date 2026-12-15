@@ -1,9 +1,103 @@
 # Fitcheck
 
-Local outfit rater: upload a worn-outfit photo, get a 0–10 coordination rating
-("do these pieces go together") plus improvement suggestions.
+A personal macOS desktop app that rates a photo of an outfit you're wearing:
+drop in the photo, get a **0–10 coordination rating** ("do these pieces go
+together?") plus 2–3 improvement tips.
 
-Electron native UI + Python (FastAPI) backend + custom TensorFlow/Keras model
-trained on Google Colab, run locally and offline.
+- **Coordination, not style/quality** — the rating answers whether the pieces
+  work together, nothing more.
+- **Runs entirely on your machine.** The TensorFlow compatibility model is
+  trained on Google Colab (public Polyvore data), exported, and then runs
+  locally/offline. **Your photos never leave your computer** — they are only
+  ever sent to the local backend.
+- Tips come from a deterministic template bank — no LLM, no internet at
+  runtime.
 
-Full setup and usage instructions are added in the final build step (Task 10).
+## How it works
+
+```
+electron/ (native UI)  ──spawns──▶  backend/ (FastAPI, local uvicorn)
+                                      │
+                                      ▼
+                     fitcheck_ml/  perceive garment regions in the photo
+                                   → embed each region (frozen MobileNetV2
+                                     backbone → 128-d vectors)
+                                   → score every pair with the compatibility
+                                     model (trained on Polyvore)
+                                   → aggregate to a 0–1 score → 0–10 rating
+                                   → photo features → issue detection → tips
+```
+
+The compatibility model is trained in `training/fitcheck_train.ipynb` (Google
+Colab) on the Polyvore Outfits dataset and exported to `models/compat.keras`.
+
+## Setup
+
+Prerequisites: macOS with [Homebrew](https://brew.sh), `brew install node`,
+and Python 3.11/3.12 (`brew install python@3.12`).
+
+```bash
+# 1. Python environment
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# 2. Electron app dependencies
+cd electron && npm install && cd ..
+
+# 3. A model at models/compat.keras — see "The model" below.
+mkdir -p models
+```
+
+## The model
+
+**Option A — quick start (stub model).** An untrained model still runs the
+full pipeline end-to-end; ratings will be rough until you train:
+
+```bash
+mkdir -p models
+.venv/bin/python -c "from fitcheck_ml.model import build_model; \
+from fitcheck_ml.export import export_model; \
+export_model(build_model(embedding_dim=128), 'models/compat')"
+```
+
+**Option B — real training (Google Colab).** Open
+`training/fitcheck_train.ipynb` in Colab and follow its cells:
+
+1. Mount Google Drive (dataset, embeddings, and checkpoints persist there,
+   so disconnects resume instead of restarting).
+2. The Polyvore dataset on Hugging Face is **gated**: request access on
+   huggingface.co (`mvasil/polyvore-outfits`, institutional/research email)
+   and paste your HF token in the notebook's login cell.
+3. Upload the local `fitcheck_ml/` folder zipped to
+   `MyDrive/fitcheck/fitcheck_ml.zip` (the notebook says where).
+4. Run the cells. When done, download
+   `MyDrive/fitcheck/models/compat.keras` from Drive and place it at
+   **`models/compat.keras`** in this repo (the exact path the backend loads;
+   override with `FITCHECK_MODEL_PATH` if you keep it elsewhere).
+
+Dataset citation (license requires it): Vasileva et al., *Learning
+Type-Aware Embeddings for Fashion Compatibility*, ECCV 2018 —
+https://arxiv.org/abs/1803.09196
+
+## Run
+
+```bash
+./run.sh
+```
+
+The app checks prerequisites, starts the backend, and opens the window. Drop
+in a JPEG/PNG photo of an outfit → rating + suggestions appear. If the
+backend can't start (missing deps, etc.), the UI shows a clear error instead
+of hanging.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest tests/ -v
+```
+
+## Privacy
+
+- Rating a photo talks only to `127.0.0.1` on your machine.
+- Training uses only the public Polyvore dataset; personal photos are never
+  uploaded anywhere.

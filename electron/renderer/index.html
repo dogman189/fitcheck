@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; connect-src http://127.0.0.1:*"
+    />
+    <title>Fitcheck</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Fitcheck</h1>
+      <p class="subtitle">
+        Drop a photo of an outfit you're wearing — get a 0–10 rating of how
+        well the pieces coordinate, plus tips. Your photo stays on this
+        machine.
+      </p>
+
+      <p id="status" class="status" role="status">
+        Starting the rating engine…
+      </p>
+
+      <div id="dropzone" class="dropzone">
+        <p class="drop-label">
+          Drag &amp; drop a photo (JPEG or PNG)<br />or
+          <button id="pick" type="button">choose a file</button>
+        </p>
+        <input id="file-input" type="file" accept="image/jpeg,image/png" hidden />
+        <img id="preview" alt="outfit preview" hidden />
+      </div>
+
+      <section id="result" class="result" hidden>
+        <div class="rating">
+          <span id="rating-value" class="rating-value"></span>
+          <span class="outof">/10</span>
+          <p id="rating-label" class="rating-label"></p>
+        </div>
+        <h2>Suggestions</h2>
+        <ul id="suggestions"></ul>
+      </section>
+    </main>
+    <script src="renderer.js"></script>
+  </body>
+</html>

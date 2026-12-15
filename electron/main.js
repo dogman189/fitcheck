@@ -1,0 +1,121 @@
+// Fitcheck main process: spawns the Python backend, owns the window, and
+// relays backend readiness/failure to the renderer (Review Focus #5: spawn
+// failure or a backend that never comes up must show a clear error state,
+// never hang).
+const { app, BrowserWindow } = require("electron");
+const path = require("path");
+const { spawn } = require("child_process");
+
+const ROOT = path.join(__dirname, "..");
+const PYTHON = path.join(ROOT, ".venv", "bin", "python");
+
+// TensorFlow's first import can be slow; give it a generous but bounded wait.
+const READY_TIMEOUT_MS = 120_000;
+
+const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 760,
+    height: 600,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+    },
+  });
+  win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  startBackend(win);
+  win.on("closed", () => {
+    if (backendChild) {
+      backendChild.kill("SIGTERM");
+      backendChild = null;
+    }
+  });
+}
+
+let backendChild = null;
+
+function startBackend(win) {
+  // --port 0 lets the OS pick a free port; uvicorn logs the port it actually
+  // bound, which we relay to the renderer. No fixed port -> no collisions.
+  const args = [
+    "-m",
+    "uvicorn",
+    "backend.main:app",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "0",
+  ];
+
+  let child;
+  try {
+    child = spawn(PYTHON, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (err) {
+    sendError(win, `Backend failed to start: ${err.message}`);
+    return;
+  }
+  backendChild = child;
+
+  let stderr = "";
+  let announced = false;
+
+  child.stdout.on("data", (chunk) => {
+    const text = stripAnsi(chunk.toString());
+    const m = text.match(/Uvicorn running on http:\/\/127\.0\.0\.1:(\d+)/);
+    if (m && !announced) {
+      announced = true;
+      win.webContents.send("backend-ready", Number(m[1]));
+    }
+  });
+
+  child.stderr.on("data", (d) => {
+    stderr += d.toString();
+    if (stderr.length > 8000) stderr = stderr.slice(-8000);
+  });
+
+  // Spawn failure (missing venv python, permissions, ...).
+  child.on("error", (err) => {
+    sendError(win, `Backend could not be spawned: ${err.message}`);
+  });
+
+  // Backend died before announcing its port (bad deps, crash, ...).
+  child.on("exit", (code, signal) => {
+    if (!announced) {
+      const tail = stderr.trim().split("\n").slice(-6).join("\n");
+      sendError(
+        win,
+        `Backend exited before it was ready (code ${code ?? "signal " + signal}).` +
+          (tail ? `\nLast output:\n${tail}` : "")
+      );
+    }
+    backendChild = null;
+  });
+
+  // Hung backend: surface an error instead of waiting forever.
+  setTimeout(() => {
+    if (!announced && backendChild === child) {
+      child.kill("SIGTERM");
+      sendError(
+        win,
+        "Backend did not become ready in time. It may be missing dependencies — see README."
+      );
+    }
+  }, READY_TIMEOUT_MS);
+}
+
+function sendError(win, message) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("backend-error", message);
+  }
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});

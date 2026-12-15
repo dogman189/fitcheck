@@ -1,0 +1,13 @@
+{
+  "name": "fitcheck-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fitcheck — rate how well the pieces of a worn outfit coordinate",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}

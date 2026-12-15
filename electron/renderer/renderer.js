@@ -1,0 +1,107 @@
+// Fitcheck renderer: photo upload -> POST /rate -> rating + suggestions.
+// The backend lifecycle lives in the main process; we only learn the port
+// and render what comes back. Backend unreachable -> clear error state
+// (Review Focus #5), never a silent hang.
+
+const statusEl = document.getElementById("status");
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("file-input");
+const pickBtn = document.getElementById("pick");
+const preview = document.getElementById("preview");
+const resultEl = document.getElementById("result");
+const ratingEl = document.getElementById("rating-value");
+const labelEl = document.getElementById("rating-label");
+const suggestionsEl = document.getElementById("suggestions");
+
+let port = null;
+let busy = false;
+
+function setStatus(text, isError = false) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle("error", isError);
+}
+
+function ratingLabel(r) {
+  if (r <= 2) return "Not coordinated — the pieces fight each other.";
+  if (r <= 5) return "Partially coordinated — a few clashes to fix.";
+  if (r <= 8) return "Mostly coordinated — small tweaks would help.";
+  return "Strongly coordinated — these pieces go together.";
+}
+
+window.fitcheck.onBackendReady((p) => {
+  port = p;
+  setStatus("Ready. Drop a photo of your outfit.");
+});
+
+window.fitcheck.onBackendError((msg) => {
+  port = null;
+  setStatus(`Rating engine unavailable: ${msg}`, true);
+});
+
+async function rateFile(file) {
+  if (!file || busy) return;
+
+  if (!/^image\/(jpeg|png)$/.test(file.type)) {
+    setStatus("Please choose a JPEG or PNG photo.", true);
+    return;
+  }
+  if (port === null) {
+    setStatus("Rating engine is not ready yet — try again in a moment.", true);
+    return;
+  }
+
+  busy = true;
+  setStatus("Rating your outfit…");
+  preview.src = URL.createObjectURL(file);
+  preview.hidden = false;
+
+  const form = new FormData();
+  form.append("image", file);
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/rate`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    ratingEl.textContent = String(b.rating);
+    labelEl.textContent = ratingLabel(b.rating);
+    suggestionsEl.textContent = "";
+    for (const tip of b.suggestions) {
+      const li = document.createElement("li");
+      li.textContent = tip;
+      suggestionsEl.appendChild(li);
+    }
+    resultEl.hidden = false;
+    setStatus("Done. Drop another photo whenever you like.");
+  } catch (err) {
+    resultEl.hidden = true;
+    setStatus(`Could not rate: ${err.message}`, true);
+  } finally {
+    busy = false;
+  }
+}
+
+pickBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => rateFile(fileInput.files[0]));
+
+for (const evt of ["dragover", "dragenter"]) {
+  dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    dropzone.classList.add("hover");
+  });
+}
+for (const evt of ["dragleave", "drop"]) {
+  dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("hover");
+  });
+}
+dropzone.addEventListener("drop", (e) => {
+  const file = e.dataTransfer && e.dataTransfer.files[0];
+  if (file) rateFile(file);
+});
