@@ -46,6 +46,12 @@ cd electron && npm install && cd ..
 
 # 3. A model at models/compat.keras — see "The model" below.
 mkdir -p models
+
+# 4. One-time warm-up (needs internet ONCE): downloads the frozen
+#    ImageNet MobileNetV2 backbone (~50 MB) into ~/.keras. Afterwards,
+#    rating is fully offline — no runtime internet, ever.
+.venv/bin/python -c "from fitcheck_ml.embedding import embed; import numpy as np; \
+embed(np.zeros((224, 224, 3), np.uint8))"
 ```
 
 ## The model
