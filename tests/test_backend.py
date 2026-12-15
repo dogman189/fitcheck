@@ -27,3 +27,14 @@ def test_missing_model_reports_unavailable(monkeypatch, tmp_path):   # Review Fo
     r = TestClient(app).post("/rate", files={"image": ("o.png", _png_bytes(), "image/png")})
     assert r.status_code == 503
     assert "model" in r.json()["detail"].lower()
+
+def test_rate_response_allows_cross_origin(monkeypatch, tmp_path):
+    # The Electron renderer loads from a file:// origin; without CORS headers
+    # the browser blocks the renderer from reading the /rate response.
+    p = export_model(build_model(embedding_dim=128), str(tmp_path / "compat"))
+    monkeypatch.setenv("FITCHECK_MODEL_PATH", p)
+    r = TestClient(app, headers={"Origin": "file://"}).post(
+        "/rate", files={"image": ("o.png", _png_bytes(), "image/png")}
+    )
+    assert r.status_code == 200
+    assert r.headers.get("access-control-allow-origin") == "*"

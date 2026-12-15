@@ -9,12 +9,23 @@ locally/offline once the exported model is in place.
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend import model_loader, suggestions
 from fitcheck_ml import aggregate, features, perception, rating
 from fitcheck_ml.model import score_pair
 
 app = FastAPI(title="fitcheck")
+
+# The Electron renderer loads from a file:// origin; without CORS headers the
+# renderer cannot read API responses. The backend binds to 127.0.0.1 only,
+# so a wildcard origin here stays a local-only surface.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 _model_cache: dict = {}
 
