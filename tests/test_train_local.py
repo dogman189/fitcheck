@@ -62,8 +62,15 @@ def test_load_dataset_rows_passes_config_and_unions_splits(monkeypatch):
 
     seen = {}
 
+    class FakeImageFeature:
+        id = "Image"
+
+    class FakeValueFeature:
+        id = "Value"
+
     class FakeRows:
         column_names = ["item_id", "image"]
+        features = {"item_id": FakeValueFeature(), "image": FakeImageFeature()}
 
         def __init__(self, tag):
             self.tag = tag
@@ -93,6 +100,45 @@ def test_load_dataset_rows_passes_config_and_unions_splits(monkeypatch):
         "test1",
         "test2",
     ]
+
+
+def test_load_dataset_rows_view_supports_image_column_lookup(monkeypatch):
+    # main() locates the image column via rows.features[c].id == "Image".
+    # The _AllSplitsRows union wrapper must forward features from the
+    # underlying splits too — without it the lookup crashes with
+    # AttributeError: '_AllSplitsRows' object has no attribute 'features'
+    # (hit running train_local.py on /home/dogman).
+    import datasets
+
+    mod = _load_trainer()
+
+    class FakeImageFeature:
+        id = "Image"
+
+    class FakeValueFeature:
+        id = "Value"
+
+    class FakeRows:
+        column_names = ["item_id", "image"]
+        features = {"item_id": FakeValueFeature(), "image": FakeImageFeature()}
+
+    class FakeDS:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __iter__(self):
+            return iter(["train"])
+
+        def __getitem__(self, key):
+            return FakeRows()
+
+    monkeypatch.setattr(datasets, "load_dataset", FakeDS)
+    rows = mod._load_dataset_rows("/tmp/unused-cache")
+    img_col = next(
+        (c for c in rows.column_names if getattr(rows.features[c], "id", "") == "Image"),
+        None,
+    )
+    assert img_col == "image"
 
 
 def test_train_and_export_synthetic(tmp_path):

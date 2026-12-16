@@ -126,6 +126,10 @@ class _AllSplitsRows:
     def column_names(self):
         return self._splits[0].column_names
 
+    @property
+    def features(self):
+        return self._splits[0].features
+
     def __iter__(self):
         for rows in self._splits:
             yield from rows
