@@ -1,6 +1,8 @@
 import importlib.util
+import json
 import keras
 import numpy as np
+import pytest
 from pathlib import Path
 
 from fitcheck_ml.model import score_pair
@@ -239,3 +241,135 @@ def test_train_and_export_synthetic(tmp_path):
     m = keras.models.load_model(f2)
     s = score_pair(m, embs["item0"], embs["item1"])
     assert 0.0 <= s <= 1.0
+
+
+def test_held_out_excludes_train_outfits():
+    mod = _load_trainer()
+    outfits = {"o1": ["a", "b"], "o2": ["c"], "o3": ["d", "e"]}
+    split_of = {"o1": "train", "o2": "valid", "o3": "test"}
+    assert mod._held_out(outfits, split_of) == {"o2": ["c"], "o3": ["d", "e"]}
+
+
+def test_dedupe_pairs_keeps_first_order():
+    mod = _load_trainer()
+    assert mod._dedupe_pairs([("a", "b"), ("b", "a"), ("c", "d")]) == [("a", "b"), ("c", "d")]
+
+
+def test_full_run_trains_evaluates_and_saves_metrics(monkeypatch, tmp_path):
+    # Offline end-to-end: stub the gated HF fetch (outfits JSON + login),
+    # fake the dataset image rows and embed_batch (no backbone download),
+    # pin the new flow: train-only pairs, hard negatives joined, held-out
+    # evaluation, metrics saved. Mirrors this file's existing monkeypatch style.
+    import datasets
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(mod, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(mod, "_hf_token", lambda: "tok")
+    monkeypatch.setattr(huggingface_hub, "login", lambda *a, **k: None)
+
+    outfits_json = {
+        "train": [
+            {"set_id": "o1", "items": [{"item_id": "a"}, {"item_id": "b"}]},
+            {"set_id": "o2", "items": [{"item_id": "c"}, {"item_id": "d"}]},
+        ],
+        "valid": [{"set_id": "o3", "items": [{"item_id": "e"}, {"item_id": "f"}]}],
+        "test": [{"set_id": "o4", "items": [{"item_id": "g"}, {"item_id": "h"}]}],
+    }
+
+    def fake_download(**kwargs):
+        split = kwargs["filename"].rsplit("/", 1)[-1].split(".")[0]
+        p = tmp_path / kwargs["filename"].replace("/", "_")
+        p.write_text(json.dumps(outfits_json[split]))
+        return str(p)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+
+    class FakeRows:
+        column_names = ["item_id", "image"]
+        features = {"item_id": datasets.Value("string"), "image": datasets.Image()}
+
+        def __init__(self):
+            # distinct mean pixel value per item -> distinct fake embeddings
+            self.rows = [
+                {"item_id": chr(97 + k), "image": np.full((4, 4, 3), 10 * k + 5, np.uint8)}
+                for k in range(8)
+            ]
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    class FakeDS:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __iter__(self):
+            return iter(["train", "validation", "test"])
+
+        def __getitem__(self, key):
+            return FakeRows()
+
+    monkeypatch.setattr(datasets, "load_dataset", FakeDS)
+
+    def fake_embed_batch(images):
+        out = []
+        for im in images:
+            r = np.random.default_rng(int(np.mean(im)))
+            v = r.normal(size=128).astype(np.float32)
+            out.append(v / np.linalg.norm(v))
+        return np.stack(out)
+
+    monkeypatch.setattr(mod, "embed_batch", fake_embed_batch)
+
+    mod.main([])
+    metrics_path = tmp_path / "cache" / "eval_metrics.json"
+    assert metrics_path.exists()
+    assert (tmp_path / "models" / "compat.keras").exists()
+    metrics = json.load(open(metrics_path))
+    assert {"auc", "mean_pos", "mean_neg", "n_pos", "n_neg"} <= metrics.keys()
+    assert 0.0 <= metrics["auc"] <= 1.0
+    assert metrics["n_pos"] >= 1 and metrics["n_neg"] >= 1
+
+
+def test_eval_only_scores_model_without_retraining(monkeypatch, tmp_path):
+    # Warm cache (embeddings + outfits metadata) => --eval-only must not need
+    # the HF token, must not retrain (model bytes unchanged), must save metrics.
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(mod, "MODELS", tmp_path / "models")
+    embs = _fake_embeddings(n=8)
+    mod.save_checkpoint(embs, tmp_path / "cache" / "item_embeddings.npz")
+    json.dump(
+        {"outfits": {"o1": ["item0", "item1"], "o2": ["item2", "item3"],
+                     "o3": ["item4", "item5"], "o4": ["item6", "item7"]},
+         "split_of": {"o1": "train", "o2": "train",
+                      "o3": "valid", "o4": "test"}},
+        open(tmp_path / "cache" / "outfits_splits.json", "w"),
+    )
+    pos, neg = _pairs(embs)
+    model_path = mod.train_and_export(embs, pos[:4], neg[:4],
+                                      tmp_path / "models" / "compat",
+                                      epochs=1, batch_size=4)
+    before = Path(model_path).read_bytes()
+
+    def boom():
+        raise AssertionError("eval-only with warm caches must not fetch")
+
+    monkeypatch.setattr(mod, "_hf_token", boom)
+    mod.main(["--eval-only", str(model_path)])
+    assert Path(model_path).read_bytes() == before  # no retraining
+    assert (tmp_path / "cache" / "eval_metrics.json").exists()
+
+
+def test_eval_only_without_held_out_exits_with_message(monkeypatch, tmp_path):
+    # Review Focus #3: no valid/test outfits -> loud exit, not a crash or
+    # a silent "eval skipped".
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    mod.save_checkpoint(_fake_embeddings(n=4), tmp_path / "cache" / "item_embeddings.npz")
+    json.dump({"outfits": {"o1": ["item0", "item1"], "o2": ["item2", "item3"]},
+               "split_of": {"o1": "train", "o2": "train"}},
+              open(tmp_path / "cache" / "outfits_splits.json", "w"))
+    with pytest.raises(SystemExit, match="no valid/test outfits"):
+        mod.main(["--eval-only", str(tmp_path / "models" / "compat.keras")])

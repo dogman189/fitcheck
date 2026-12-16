@@ -16,11 +16,13 @@ train_windows.ps1 does that for you on Windows), and an approved Hugging Face
 token for the gated Polyvore dataset (HF_TOKEN env var, or prompted).
 
 Usage:  python training/train_local.py
+        python training/train_local.py --eval-only models/compat.keras
         (or on Windows: powershell -ExecutionPolicy Bypass -File training\\train_windows.ps1)
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -33,8 +35,10 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from fitcheck_ml.embedding import embed_batch
+from fitcheck_ml.eval import evaluate
+from fitcheck_ml.hardneg import mine_hard_negatives
 from fitcheck_ml.model import build_model, score_pair
-from fitcheck_ml.pairs import generate_pairs, load_polyvore
+from fitcheck_ml.pairs import generate_pairs, load_polyvore_splits
 from fitcheck_ml.train import train
 from fitcheck_ml.export import export_model
 
@@ -45,6 +49,11 @@ SAVE_EVERY = 2000     # checkpoint embeddings roughly every this many new items
 EPOCHS = 8
 BATCH = 256
 DATASET_ID = "mvasil/polyvore-outfits"  # gated: needs HF access + token
+# Leniency-fix constants (design: docs/superpowers/specs/2026-12-16-model-lenience-fix-design.md):
+POS_CAP = 150_000   # cap on within-outfit positive pairs (were uncapped: ~10:1 skew)
+HARD_K = 3          # hard negatives mined per anchor item
+HARD_CAP = 50_000   # cap on mined hard negatives per run
+EVAL_SEED = 1       # held-out eval pair seed (deliberately != training seed 0)
 
 
 def save_checkpoint(embeddings: dict, path) -> None:
@@ -66,6 +75,43 @@ def load_checkpoint(path) -> dict:
         return {}
     z = np.load(path)
     return {str(i): np.asarray(v, np.float32) for i, v in zip(z["ids"], z["vecs"])}
+
+
+def _held_out(outfits: dict, split_of: dict) -> dict:
+    """The eval set: outfits from the valid/test splits only."""
+    return {sid: items for sid, items in outfits.items()
+            if split_of[sid] in ("valid", "test")}
+
+
+def _dedupe_pairs(pairs: list) -> list:
+    """Drop repeated pairs (same items, either direction), keep first order."""
+    seen: set = set()
+    out: list = []
+    for a, b in pairs:
+        key = tuple(sorted((a, b)))
+        if key not in seen:
+            seen.add(key)
+            out.append((a, b))
+    return out
+
+
+def _load_outfits(cache_dir) -> tuple:
+    """Return (outfits, split_of), cached at <cache_dir>/outfits_splits.json.
+
+    The pre-fix cache/outfits.json (no split info) is deliberately ignored:
+    re-fetching costs 3 small JSON downloads, and the big caches (dataset
+    parquet cache, item_embeddings.npz) are untouched.
+    """
+    path = Path(cache_dir) / "outfits_splits.json"
+    if path.exists():
+        with open(path) as f:
+            data = json.load(f)
+        return data["outfits"], data["split_of"]
+    outfits, split_of = load_polyvore_splits(str(cache_dir))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"outfits": outfits, "split_of": split_of}, f)
+    return outfits, split_of
 
 
 def train_and_export(item_embeddings: dict, pairs_pos: list, pairs_neg: list,
@@ -193,8 +239,82 @@ def _load_dataset_rows(cache_dir: str):
     return _AllSplitsRows([ds[s] for s in ds])
 
 
-def main() -> None:
-    import json
+def _held_out_pairs(item_embeddings: dict, held: dict) -> tuple:
+    """(positive, negative) pairs for held-out evaluation.
+
+    Positives: within-outfit combos of the held-out outfits. Negatives:
+    random cross-outfit pairs plus hard negatives mined INSIDE the held-out
+    view only — train items never leak in as partners (nondisjoint splits
+    reuse items across splits).
+    """
+    e_pos, e_rand = generate_pairs(held, seed=EVAL_SEED)
+    e_hard = mine_hard_negatives(item_embeddings, held,
+                                 k=HARD_K, cap=HARD_CAP, seed=EVAL_SEED)
+    return e_pos, _dedupe_pairs(e_rand + e_hard)
+
+
+def _report_and_save_metrics(metrics: dict) -> None:
+    """One summary line + cache/eval_metrics.json (the leniency gauge)."""
+    print(f"held-out eval: auc={metrics['auc']:.3f}  "
+          f"mean_pos={metrics['mean_pos']:.3f}  mean_neg={metrics['mean_neg']:.3f}  "
+          f"(n_pos={metrics['n_pos']}, n_neg={metrics['n_neg']})")
+    path = CACHE / "eval_metrics.json"
+    with open(path, "w") as f:
+        json.dump(metrics, f)
+    print(f"eval metrics saved: {path}")
+
+
+def _run_eval_only(model_path) -> None:
+    """Baseline an existing model: score held-out pairs, save metrics, exit.
+
+    No token, no login, no download, no training — every cache must be warm
+    (item_embeddings.npz + outfits_splits.json). Check order is pinned:
+    embeddings -> held-out outfits -> the model itself, so the failure you
+    see is always the one to fix first.
+    """
+    import keras
+
+    ckpt_path = CACHE / "item_embeddings.npz"
+    if not ckpt_path.exists():
+        sys.exit("no item embeddings in cache — run the full trainer once "
+                 "(python training/train_local.py) to build item_embeddings.npz")
+    pending = load_checkpoint(ckpt_path)
+
+    # Held-out outfits need the split metadata; eval-only stays offline, so
+    # missing metadata is a loud exit, not a hidden download.
+    meta_path = CACHE / "outfits_splits.json"
+    if not meta_path.exists():
+        sys.exit("no cached outfit metadata — run the full trainer once to "
+                 "populate cache/outfits_splits.json, then retry --eval-only")
+    outfits, split_of = _load_outfits(str(CACHE))
+    held = _held_out(outfits, split_of)
+    if not held:
+        sys.exit("no valid/test outfits in the outfit metadata — nothing to evaluate")
+
+    if not Path(model_path).exists():
+        sys.exit(f"model not found: {model_path}")
+    model = keras.models.load_model(str(model_path))
+
+    pos, neg = _held_out_pairs(pending, held)
+    metrics = evaluate(model, pending, pos, neg)
+    _report_and_save_metrics(metrics)
+
+
+def main(argv=None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Train the fitcheck compatibility model on this machine.")
+    parser.add_argument(
+        "--eval-only", metavar="MODEL_PATH",
+        help="baseline an existing model on held-out valid/test outfits and "
+             "exit — no token, no download, no training (caches must be warm)",
+    )
+    args = parser.parse_args(argv)
+
+    if args.eval_only:
+        _run_eval_only(args.eval_only)
+        return
 
     import tensorflow as tf
     from huggingface_hub import login
@@ -209,18 +329,20 @@ def main() -> None:
 
     CACHE.mkdir(parents=True, exist_ok=True)
 
-    # 1. outfit metadata (cached; first run downloads the 4.3 GB dataset)
-    outfits_cache = CACHE / "outfits.json"
-    if outfits_cache.exists():
-        outfits = json.load(open(outfits_cache))
-        print(f"loaded cached outfits: {len(outfits)}")
-    else:
-        outfits = load_polyvore(str(CACHE))
-        json.dump(outfits, open(outfits_cache, "w"))
-        print(f"downloaded outfits: {len(outfits)}")
+    # 1. outfit metadata WITH split info (cached; the pre-fix outfits.json is
+    #    ignored — re-fetching is 3 small JSON downloads, image caches untouched)
+    outfits, split_of = _load_outfits(str(CACHE))
+    train_outfits = {sid: items for sid, items in outfits.items()
+                     if split_of[sid] == "train"}
+    held = _held_out(outfits, split_of)
+    if not held:
+        # Fail fast BEFORE hours of training, not after (Review Focus #3).
+        sys.exit("no valid/test outfits in the outfit metadata — nothing to evaluate")
+    print(f"outfits: {len(train_outfits)} train / {len(held)} held out")
 
-    # 2. training pairs
-    pos, neg = generate_pairs(outfits)
+    # 2. training pairs — positives capped at POS_CAP (the leniency fix:
+    #    uncapped positives overwhelmed the 50k-capped negatives ~10:1)
+    pos, neg = generate_pairs(train_outfits, seed=0, max_positives=POS_CAP)
     print(f"pairs: {len(pos)} positive / {len(neg)} negative")
 
     # 3. item images -> embeddings (batched, checkpointed, resumable)
@@ -270,13 +392,27 @@ def main() -> None:
     save_checkpoint(pending, ckpt_path)
     print(f"item embeddings: {len(pending)}")
 
+    # 3b. hard negatives: LOOK-similar but cross-outfit pairs mined in
+    #     embedding space — random negatives are mostly easy, and easy
+    #     negatives teach the model nothing about fashion compatibility.
+    hard = mine_hard_negatives(pending, train_outfits,
+                               k=HARD_K, cap=HARD_CAP, seed=0)
+    neg = _dedupe_pairs(neg + hard)
+    print(f"pairs after hard negatives: {len(pos)} positive / {len(neg)} negative")
+
     # 4. train + export (checkpointed per epoch; resumable)
     final = train_and_export(pending, pos, neg, MODELS / "compat")
 
-    # 5. validate: reloads and scores in [0, 1] (mirrors the notebook)
+    # 5. held-out evaluation — the leniency gauge (AUC + mean pos/neg scores
+    #    on valid/test outfits the model never trained on)
     import keras
 
     reloaded = keras.models.load_model(final)
+    e_pos, e_neg = _held_out_pairs(pending, held)
+    metrics = evaluate(reloaded, pending, e_pos, e_neg)
+    _report_and_save_metrics(metrics)
+
+    # 6. validate: scores in [0, 1] (mirrors the notebook)
     sample_ids = list(pending)[:2]
     if len(sample_ids) >= 2:
         s = score_pair(reloaded, pending[sample_ids[0]], pending[sample_ids[1]])

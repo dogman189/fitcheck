@@ -98,6 +98,14 @@ later runs, or set `HF_TOKEN` to override). CPU-only is fine
 (~1–2 h for 261k items); an NVIDIA GPU with CUDA is used automatically. The
 trainer also runs on macOS/Linux: `python training/train_local.py`.
 
+The local trainer guards against the "scores everything high" failure mode:
+positives are capped (`POS_CAP`) to balance the training mix, mined hard
+negatives (`fitcheck_ml/hardneg.py` — look-alike items from different
+outfits) are joined in, and every run evaluates on held-out valid/test
+outfits, saving `cache/eval_metrics.json` (AUC + mean positive/negative
+scores — that's the leniency gauge). Baseline an existing model without
+retraining: `python training/train_local.py --eval-only models/compat.keras`.
+
 Dataset citation (license requires it): Vasileva et al., *Learning
 Type-Aware Embeddings for Fashion Compatibility*, ECCV 2018 —
 https://arxiv.org/abs/1803.09196
