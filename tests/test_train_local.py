@@ -102,6 +102,42 @@ def test_load_dataset_rows_passes_config_and_unions_splits(monkeypatch):
     ]
 
 
+def test_hf_token_prefers_env_var(monkeypatch):
+    # Pin: HF_TOKEN env var wins over a stored token, so CI/automation can
+    # override the machine's saved key.
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.setenv("HF_TOKEN", "env-token")
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "saved-token")
+    assert mod._hf_token() == "env-token"
+
+
+def test_hf_token_reuses_stored_token_without_prompt(monkeypatch):
+    # login() persists the token to ~/.cache/huggingface/token; the trainer
+    # must read it back instead of prompting on every run. Without the
+    # stored-token check this falls through to the getpass prompt.
+    import getpass
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "saved-token")
+    monkeypatch.setattr(getpass, "getpass", lambda *a, **k: "prompted-token")
+    assert mod._hf_token() == "saved-token"
+
+
+def test_hf_token_prompts_when_no_env_or_stored_token(monkeypatch):
+    import getpass
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: None)
+    monkeypatch.setattr(getpass, "getpass", lambda *a, **k: "prompted-token")
+    assert mod._hf_token() == "prompted-token"
+
+
 def test_load_dataset_rows_view_supports_image_column_lookup(monkeypatch):
     # main() locates the image column via rows.features[c].id == "Image".
     # The _AllSplitsRows union wrapper must forward features from the

@@ -93,7 +93,8 @@ It finds Python 3.10+, creates `.venv`, installs dependencies, and runs
 one-at-a-time loop), resumes from `cache/` if interrupted, trains 8 epochs,
 and exports `models/compat.keras` — copy that file back into this repo. The
 dataset is the same gated Polyvore set, so you need the HF access approval +
-token (the trainer prompts for it, or set `HF_TOKEN`). CPU-only is fine
+token (the trainer prompts for it once and stores it on the machine for
+later runs, or set `HF_TOKEN` to override). CPU-only is fine
 (~1–2 h for 261k items); an NVIDIA GPU with CUDA is used automatically. The
 trainer also runs on macOS/Linux: `python training/train_local.py`.
 

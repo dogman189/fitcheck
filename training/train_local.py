@@ -103,11 +103,21 @@ def _hf_token() -> str:
     token = os.environ.get("HF_TOKEN", "").strip()
     if token:
         return token
+    from huggingface_hub import get_token
+
+    # login() below persists the token to ~/.cache/huggingface/token, so a
+    # key entered once is reused on later runs (shared with huggingface-cli
+    # and the notebook). Deliberately not stored in the repo: cache/ is
+    # git-ignored, but a secret inside the repo tree risks an accidental commit.
+    saved = (get_token() or "").strip()
+    if saved:
+        return saved
+    prompt = "HF token (dataset is gated; see README; stored on this machine for future runs): "
     try:
         import getpass
-        return getpass.getpass("HF token (dataset is gated; see README): ").strip()
+        return getpass.getpass(prompt).strip()
     except Exception:  # non-TTY: fall back to plain input
-        return input("HF token (dataset is gated; see README): ").strip()
+        return input(prompt).strip()
 
 
 class _AllSplitsRows:
