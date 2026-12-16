@@ -102,6 +102,62 @@ def test_load_dataset_rows_passes_config_and_unions_splits(monkeypatch):
     ]
 
 
+def test_image_column_detects_raw_parquet_struct_feature():
+    # The local run's load_dataset returns the image column as the raw parquet
+    # struct {'bytes': binary, 'path': string} — not a datasets Image feature
+    # (the RuntimeError from /home/dogman showed exactly this schema). The
+    # Colab notebook only ever saw the auto-decoded Image feature, so its
+    # id == "Image" detection misses this one.
+    import datasets
+
+    mod = _load_trainer()
+    features = {
+        "item_id": datasets.Value("string"),
+        "image": {"bytes": datasets.Value("binary"), "path": datasets.Value("string")},
+    }
+    assert mod._image_column(features) == "image"
+
+
+def test_image_column_still_detects_image_feature():
+    # Guard the other schema: datasets' Image feature (the Colab path), where
+    # row values arrive already decoded as PIL images.
+    import datasets
+
+    mod = _load_trainer()
+    features = {"item_id": datasets.Value("string"), "image": datasets.Image()}
+    assert mod._image_column(features) == "image"
+
+
+def test_row_image_struct_bytes_decode_to_rgb_array():
+    # Struct rows carry {'bytes': <encoded image>, 'path': ...}; embed_batch
+    # needs an RGB uint8 (H, W, 3) array, so the bytes must be decoded.
+    import io
+
+    from PIL import Image
+
+    mod = _load_trainer()
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 3), (200, 30, 30)).save(buf, format="PNG")
+    arr = mod._row_image_to_array({"bytes": buf.getvalue(), "path": "x.png"})
+    assert arr.dtype == np.uint8
+    assert arr.shape == (3, 4, 3)
+    assert (arr[0, 0] == [200, 30, 30]).all()  # PNG is lossless — exact
+
+
+def test_row_image_pil_value_converts_to_rgb_array():
+    # datasets Image feature path: the row value is already a PIL image
+    # (possibly grayscale — convert("RGB") must normalize it).
+    from PIL import Image
+
+    mod = _load_trainer()
+    arr = mod._row_image_to_array(Image.new("RGB", (2, 2), (10, 20, 30)))
+    assert arr.dtype == np.uint8
+    assert (arr[0, 0] == [10, 20, 30]).all()
+    gray = mod._row_image_to_array(Image.new("L", (2, 2), 128))
+    assert gray.shape == (2, 2, 3)
+    assert (gray[0, 0] == [128, 128, 128]).all()
+
+
 def test_hf_token_prefers_env_var(monkeypatch):
     # Pin: HF_TOKEN env var wins over a stored token, so CI/automation can
     # override the machine's saved key.
@@ -148,15 +204,9 @@ def test_load_dataset_rows_view_supports_image_column_lookup(monkeypatch):
 
     mod = _load_trainer()
 
-    class FakeImageFeature:
-        id = "Image"
-
-    class FakeValueFeature:
-        id = "Value"
-
     class FakeRows:
         column_names = ["item_id", "image"]
-        features = {"item_id": FakeValueFeature(), "image": FakeImageFeature()}
+        features = {"item_id": datasets.Value("string"), "image": datasets.Image()}
 
     class FakeDS:
         def __init__(self, *args, **kwargs):
@@ -170,11 +220,7 @@ def test_load_dataset_rows_view_supports_image_column_lookup(monkeypatch):
 
     monkeypatch.setattr(datasets, "load_dataset", FakeDS)
     rows = mod._load_dataset_rows("/tmp/unused-cache")
-    img_col = next(
-        (c for c in rows.column_names if getattr(rows.features[c], "id", "") == "Image"),
-        None,
-    )
-    assert img_col == "image"
+    assert mod._image_column(rows.features) == "image"
 
 
 def test_train_and_export_synthetic(tmp_path):

@@ -145,6 +145,39 @@ class _AllSplitsRows:
             yield from rows
 
 
+def _image_column(features):
+    """Name of the image column in a split's features, or None.
+
+    Two schemas occur for this dataset depending on the datasets version:
+    its Image feature (row values arrive as decoded PIL images) and the raw
+    parquet struct {'bytes': binary, 'path': string} (the /home/dogman run —
+    row values arrive as dicts of encoded image bytes). Detection must use
+    isinstance: Image().id is None on datasets 2.7, so the notebook's
+    id == "Image" check matches no real Image feature there.
+    """
+    from datasets import Image as HFImage
+
+    for c, f in features.items():
+        if isinstance(f, HFImage):
+            return c
+        if isinstance(f, dict) and getattr(f.get("bytes"), "dtype", "") == "binary":
+            return c
+    return None
+
+
+def _row_image_to_array(img) -> np.ndarray:
+    """One dataset row's image cell -> RGB uint8 (H, W, 3) for embed_batch."""
+    if isinstance(img, dict):  # raw parquet struct: decode the embedded bytes
+        import io
+
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(img["bytes"]))
+    if hasattr(img, "convert"):  # Image feature: already a PIL image
+        return np.asarray(img.convert("RGB"), np.uint8)
+    return np.asarray(img, np.uint8)
+
+
 def _load_dataset_rows(cache_dir: str):
     """Load the gated Polyvore dataset and return rows from ALL its splits.
 
@@ -199,7 +232,7 @@ def main() -> None:
     rows = _load_dataset_rows(str(CACHE))
     cols = rows.column_names
     id_col = next((c for c in cols if c in ("item_id", "image_id", "id")), None)
-    img_col = next((c for c in cols if getattr(rows.features[c], "id", "") == "Image"), None)
+    img_col = _image_column(rows.features)
     if id_col is None or img_col is None:
         raise RuntimeError(f"unexpected schema — columns: {cols}, features: {dict(rows.features)}")
 
@@ -224,8 +257,7 @@ def main() -> None:
         iid = str(row[id_col])
         if iid in done or iid in pending:
             continue
-        img = row[img_col]
-        arr = np.asarray(img.convert("RGB"), np.uint8) if hasattr(img, "convert") else np.asarray(img, np.uint8)
+        arr = _row_image_to_array(row[img_col])
         buf_ids.append(iid)
         buf_imgs.append(arr)
         if len(buf_imgs) >= EMBED_BATCH:
