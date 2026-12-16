@@ -112,3 +112,38 @@ def test_load_polyvore_outfit_missing_keys_raises(monkeypatch, tmp_path):
     )
     with pytest.raises(RuntimeError, match="set_id"):
         pairs.load_polyvore(str(tmp_path / "cache"))
+
+
+def test_generate_pairs_caps_positives_deterministically():
+    # The leniency fix: positives are uncapped in generate_pairs (~0.5M on the
+    # full dataset) vs 50k negatives; a seeded cap makes the training mix
+    # balanced and reproducible.
+    outfits = {f"o{i}": [f"i{i}_{j}" for j in range(6)] for i in range(10)}
+    full_pos, _ = generate_pairs(outfits, seed=0)
+    assert len(full_pos) == 150  # 10 outfits x C(6, 2)
+    capped_pos, _ = generate_pairs(outfits, seed=0, max_positives=20)
+    assert len(capped_pos) == 20
+    assert capped_pos == generate_pairs(outfits, seed=0, max_positives=20)[0]
+    # cap above the count is a no-op
+    assert generate_pairs(outfits, seed=0, max_positives=10_000)[0] == full_pos
+
+
+def test_load_polyvore_splits_records_first_split(monkeypatch, tmp_path):
+    # The eval harness needs to know which outfits are held out (valid/test);
+    # nondisjoint splits may repeat an outfit, first occurrence wins.
+    _stub_outfit_jsons(
+        monkeypatch,
+        tmp_path,
+        {
+            "train": [{"set_id": "o1", "items": [{"item_id": "a"}, {"item_id": "b"}]}],
+            "valid": [
+                {"set_id": "o2", "items": [{"item_id": "c"}, {"item_id": "d"}]},
+                # nondisjoint splits may repeat an outfit; first occurrence wins.
+                {"set_id": "o1", "items": [{"item_id": "a"}, {"item_id": "b"}]},
+            ],
+            "test": [{"set_id": "o3", "items": [{"item_id": "e"}]}],
+        },
+    )
+    outfits, split_of = pairs.load_polyvore_splits(str(tmp_path / "cache"))
+    assert outfits == {"o1": ["a", "b"], "o2": ["c", "d"], "o3": ["e"]}
+    assert split_of == {"o1": "train", "o2": "valid", "o3": "test"}

@@ -30,10 +30,15 @@ _MAX_NEGATIVES = 50_000
 _MAX_EXHAUSTIVE_OUTFITS = 100  # enumerate all cross pairs below this many outfits
 
 
-def generate_pairs(outfits: dict, seed: int = 0) -> tuple:
+def generate_pairs(outfits: dict, seed: int = 0, max_positives: int | None = None) -> tuple:
     """Return (positive_pairs, negative_pairs); pairs are (item_a, item_b).
 
-    Positives: all within-outfit item combinations (deterministic order).
+    Positives: all within-outfit item combinations (deterministic order), or —
+    when `max_positives` is set and there are more — a seeded random subset of
+    that size. The cap exists because positives are uncapped by nature (every
+    within-outfit combination) while negatives are capped: on the full dataset
+    the raw mix is ~10:1 positive-heavy, which biases the sigmoid model toward
+    scoring everything high (the "too lenient" symptom).
     Negatives: cross-outfit item pairs — all of them for small inputs, or a
     seeded, de-duplicated sample (capped) for large ones.
     """
@@ -41,6 +46,11 @@ def generate_pairs(outfits: dict, seed: int = 0) -> tuple:
     pos = []
     for items in outfits.values():
         pos.extend(itertools.combinations(sorted(items), 2))
+
+    if max_positives is not None and len(pos) > max_positives:
+        # A separate Random(seed) from the negatives sampler below, so the
+        # negative sample doesn't shift when the cap changes.
+        pos = random.Random(seed).sample(pos, max_positives)
 
     ids = list(outfits)
     if len(ids) < 2 or not pos:
@@ -72,8 +82,12 @@ def generate_pairs(outfits: dict, seed: int = 0) -> tuple:
 _OUTFIT_SPLITS = ("train", "valid", "test")
 
 
-def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
-    """Download the Polyvore Outfits dataset and return outfit_id -> [item_ids].
+def load_polyvore_splits(cache_dir: str, config: str = DEFAULT_CONFIG) -> tuple:
+    """Download the Polyvore Outfits dataset and return (outfits, split_of).
+
+    outfits maps outfit_id -> [item_ids]; split_of maps outfit_id -> the
+    first split ("train"/"valid"/"test") the outfit appears in, so the
+    trainer can hold out valid/test outfits for evaluation.
 
     Requires HF access approval + token for the gated dataset. The outfit
     structure comes from the raw <config>/<split>.json files (official
@@ -81,7 +95,8 @@ def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
     fetched with hf_hub_download — NOT from load_dataset, which returns the
     flat parquet image view (item_id+image, no outfit info; see module NOTE).
     The config names both the JSON folder and the parquet view; nondisjoint
-    splits may repeat an outfit, so the first occurrence wins.
+    splits may repeat an outfit, so the first occurrence wins (for both
+    outfits and split_of).
     Raises RuntimeError with context if the JSON shape is unexpected.
     """
     import json
@@ -89,6 +104,7 @@ def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
     from huggingface_hub import hf_hub_download
 
     outfits: dict = {}
+    split_of: dict = {}
     for split in _OUTFIT_SPLITS:
         filename = f"{config}/{split}.json"
         path = hf_hub_download(
@@ -118,6 +134,12 @@ def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
                 it["item_id"] if isinstance(it, dict) else str(it)
                 for it in outfit["items"]
             ]
+            split_of[sid] = split
     if not outfits:
         raise RuntimeError(f"no outfits parsed from {DATASET_ID} config {config!r}")
-    return outfits
+    return outfits, split_of
+
+
+def load_polyvore(cache_dir: str, config: str = DEFAULT_CONFIG) -> dict:
+    """Return outfit_id -> [item_ids]; see load_polyvore_splits for details."""
+    return load_polyvore_splits(cache_dir, config)[0]
