@@ -9,6 +9,51 @@ import numpy as np
 
 _BIN = 32  # quantization bin size for palette / color counting
 _MAX_PALETTE = 5
+_MIN_BIN_FRAC = 0.01  # bins holding < this fraction of pixels are noise, not colors
+_MERGE_DIST = 40.0    # bin RGB centers within this distance are the same color
+
+
+def _distinct_color_count(counts: np.ndarray) -> int:
+    """Count perceptually distinct colors that carry meaningful pixel mass.
+
+    Raw occupied-bin counts overcount: photo noise (JPEG artifacts, lighting,
+    fabric texture) splits one muted color across many adjacent quantization
+    bins, so a cohesive muted colorway can report dozens of "colors". Instead we
+    (1) drop bins holding < _MIN_BIN_FRAC of the image — noise, not a color —
+    and (2) merge the survivors whose RGB centers lie within _MERGE_DIST of each
+    other, so a single color spread over neighboring bins counts once. Union-find
+    gives the transitive closure of "same color".
+    """
+    total = int(counts.sum())
+    if total == 0:
+        return 0
+    sig = np.flatnonzero(counts >= _MIN_BIN_FRAC * total)
+    if sig.size == 0:
+        return 1  # everything is sub-threshold noise; treat as a single color
+    # RGB center of each significant bin (same decode used for palette below).
+    r = ((sig >> 10) & 31) * _BIN + _BIN // 2
+    g = ((sig >> 5) & 31) * _BIN + _BIN // 2
+    b = (sig & 31) * _BIN + _BIN // 2
+    pts = np.stack((r, g, b), axis=1).astype(np.float64)
+    n = pts.shape[0]
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    # Each significant bin holds >= 1% of pixels, so n <= 100 and this pairwise
+    # pass stays small and cheap.
+    dist = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+    for i in range(n):
+        for j in range(i + 1, n):
+            if dist[i, j] < _MERGE_DIST:
+                ra, rb = find(i), find(j)
+                if ra != rb:
+                    parent[ra] = rb
+    return len({find(i) for i in range(n)})
 
 
 def extract_features(image: np.ndarray) -> dict:
@@ -18,7 +63,7 @@ def extract_features(image: np.ndarray) -> dict:
       brightness: float 0-255 (mean HSV value channel)
       saturation: float 0-1  (mean HSV saturation channel)
       contrast:   float 0-1  (std-dev of grayscale, normalized)
-      color_count:int      (number of occupied quantization bins)
+      color_count:int      (number of distinct colors with meaningful pixel mass)
       palette:    list of up to 5 (r, g, b) tuples, most common first
     """
     rgb = image if image.ndim == 3 else cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
@@ -38,7 +83,7 @@ def extract_features(image: np.ndarray) -> dict:
         | quant[:, :, 2].astype(np.int32)
     )
     counts = np.bincount(packed.ravel())
-    color_count = int(np.count_nonzero(counts))
+    color_count = _distinct_color_count(counts)
 
     order = np.argsort(counts, kind="stable")
     palette = []

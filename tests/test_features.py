@@ -15,3 +15,41 @@ def test_extract_features_keys_and_ranges():
 
 def test_solid_color_has_low_color_count():
     assert extract_features(_solid(100, 100, (255, 255, 255)))["color_count"] <= 3
+
+
+def _muted_outfit(seed=7):
+    """Three low-saturation garment bands (beige/gray/taupe) + photo noise.
+
+    Visually a cohesive 3-color muted colorway; JPEG noise, lighting and fabric
+    texture make individual pixels vary, which is what real uploads look like.
+    """
+    rng = np.random.default_rng(seed)
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    for lo, hi, base in [(0, 80, (210, 200, 185)),
+                         (80, 160, (150, 150, 148)),
+                         (160, 240, (190, 180, 170))]:
+        band = np.tile(np.array(base, dtype=np.float32), (hi - lo, 200, 1))
+        band += rng.normal(0.0, 6.0, band.shape)
+        img[lo:hi] = np.clip(band, 0, 255).astype(np.uint8)
+    return img
+
+
+def test_muted_colorway_with_noise_is_not_too_many_colors():
+    """color_count must reflect distinct colors a viewer sees, not every bin
+    that photo noise happens to occupy.
+
+    Break caught: counting raw occupied quantization bins inflates this to ~26
+    for a 3-color muted outfit, so detect_issues wrongly emits too_many_colors
+    ("Too many colors are competing") on a cohesive muted colorway.
+    """
+    assert extract_features(_muted_outfit())["color_count"] <= 5
+
+
+def test_distinct_colorful_outfit_still_counts_many_colors():
+    """Guard against over-correcting: six clearly distinct saturated colors
+    must still read as too many, or too_many_colors never fires again."""
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    for k, c in enumerate([(255, 0, 0), (0, 255, 0), (0, 0, 255),
+                           (255, 255, 0), (255, 0, 255), (0, 255, 255)]):
+        img[k * 40:(k + 1) * 40] = c
+    assert extract_features(img)["color_count"] > 5
