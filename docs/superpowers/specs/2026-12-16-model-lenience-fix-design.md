@@ -1,7 +1,7 @@
 # Design: fix the too-lenient compatibility model
 
 Date: 2026-12-16
-Status: proposed (pending approval)
+Status: approved (2026-12-16, "do it")
 
 ## Intent and why
 
