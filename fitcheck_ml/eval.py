@@ -22,6 +22,8 @@ _BATCH = 8192
 
 def pair_scores(model, item_embeddings: dict, pairs: list) -> np.ndarray:
     """Score (item_a, item_b) pairs; one score per pair, in order."""
+    if not pairs:
+        return np.empty(0)  # public-API parity: empty in, empty out
     chunks = []
     for i in range(0, len(pairs), _BATCH):
         chunk = pairs[i:i + _BATCH]

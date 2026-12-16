@@ -60,3 +60,11 @@ def test_evaluate_empty_raises():
     embs = {"x": np.array([0.5, 0.5], np.float32)}
     with pytest.raises(ValueError, match="non-empty"):
         evaluate(_StubModel(), embs, [], [("x", "x")])
+
+
+def test_pair_scores_empty_pairs_returns_empty():
+    # Review follow-up (Minor): pair_scores is public API — unlike
+    # generate_pairs/mine_hard_negatives it shouldn't crash on empty input
+    # with a bare numpy.concatenate ValueError.
+    embs = {"a": np.array([0.5, 0.5], np.float32)}
+    assert pair_scores(_StubModel(), embs, []).size == 0

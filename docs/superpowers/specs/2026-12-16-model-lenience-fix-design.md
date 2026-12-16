@@ -141,13 +141,20 @@ clashing outfits still get 6–8/10. Root cause found in code:
 1. Sync the repo changes (git pull, or copy `fitcheck_ml/`, `training/`,
    `tests/`, `docs/`).
 2. Baseline: `python training/train_local.py --eval-only models/compat.keras`
-   → record current AUC / mean_pos / mean_neg.
-3. Full run: `python training/train_local.py` → new model + new metrics in
-   `cache/eval_metrics.json`.
+   → current AUC / mean_pos / mean_neg land in `cache/eval_metrics.json`.
+   (If `cache/outfits_splits.json` doesn't exist yet, this run fetches the
+   3 small outfit JSONs with the stored HF token — no prompt, no retraining.)
+   Set it aside: `cp cache/eval_metrics.json cache/eval_metrics_baseline.json`.
+3. Clean-slate retrain: if a pre-fix `models/compat_train.keras` epoch
+   checkpoint exists, remove or rename it first — otherwise the new run
+   resumes from old weights (by design) and muddies the comparison. Then
+   `python training/train_local.py` → new model + new metrics in
+   `cache/eval_metrics.json`. `cache/item_embeddings.npz` is reused as-is
+   (the backbone didn't change).
 4. Success = held-out AUC up and mean_neg meaningfully down vs baseline;
    copy the new `models/compat.keras` back to the Mac.
 5. README "The model" section gets a short paragraph: balanced pairs, hard
-   negatives, eval numbers, the `--eval-only` flag.
+   negatives, eval numbers, the `--eval-only` flag. (Done in this branch.)
 
 ## Left to the builder
 

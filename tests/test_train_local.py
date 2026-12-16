@@ -373,3 +373,115 @@ def test_eval_only_without_held_out_exits_with_message(monkeypatch, tmp_path):
               open(tmp_path / "cache" / "outfits_splits.json", "w"))
     with pytest.raises(SystemExit, match="no valid/test outfits"):
         mod.main(["--eval-only", str(tmp_path / "models" / "compat.keras")])
+
+
+def test_eval_only_fetches_metadata_when_cold(monkeypatch, tmp_path):
+    # Review follow-up (Important): warm embeddings but COLD outfit metadata
+    # must not demand a full trainer run — that would overwrite the model
+    # being baselined before baseline numbers exist. eval-only fetches the
+    # 3 small outfit JSONs with the STORED token (no prompt, no login).
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(mod, "MODELS", tmp_path / "models")
+    embs = _fake_embeddings(n=8)
+    mod.save_checkpoint(embs, tmp_path / "cache" / "item_embeddings.npz")
+
+    outfits_json = {
+        "train": [
+            {"set_id": "o1", "items": [{"item_id": "item0"}, {"item_id": "item1"}]},
+            {"set_id": "o2", "items": [{"item_id": "item2"}, {"item_id": "item3"}]},
+        ],
+        "valid": [{"set_id": "o3", "items": [{"item_id": "item4"}, {"item_id": "item5"}]}],
+        "test": [{"set_id": "o4", "items": [{"item_id": "item6"}, {"item_id": "item7"}]}],
+    }
+
+    def fake_download(**kwargs):
+        split = kwargs["filename"].rsplit("/", 1)[-1].split(".")[0]
+        p = tmp_path / kwargs["filename"].replace("/", "_")
+        p.write_text(json.dumps(outfits_json[split]))
+        return str(p)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "stored-token")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+
+    def boom():
+        raise AssertionError("eval-only must never prompt for a token")
+
+    monkeypatch.setattr(mod, "_hf_token", boom)
+
+    pos, neg = _pairs(embs)
+    model_path = mod.train_and_export(embs, pos[:4], neg[:4],
+                                      tmp_path / "models" / "compat",
+                                      epochs=1, batch_size=4)
+    mod.main(["--eval-only", str(model_path)])
+    assert (tmp_path / "cache" / "outfits_splits.json").exists()  # fetched + cached
+    assert (tmp_path / "cache" / "eval_metrics.json").exists()
+
+
+def test_training_pairs_are_train_only_and_capped(monkeypatch, tmp_path):
+    # Review follow-up (Minor): pin the leniency fix's wiring at the call
+    # site — training pairs come from TRAIN outfits only (held-out outfits
+    # must not leak into training) and positives are capped at POS_CAP. The
+    # full-run test's outfits make the cap a no-op, so without this pin,
+    # dropping max_positives would leave the suite green while the leniency
+    # bug regresses. The spy aborts the run at the first generate_pairs
+    # call; the rest of the flow is exercised by the full-run test.
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(mod, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(mod, "_hf_token", lambda: "tok")
+    monkeypatch.setattr(huggingface_hub, "login", lambda *a, **k: None)
+
+    outfits_json = {
+        "train": [
+            {"set_id": "o1", "items": [{"item_id": "a"}, {"item_id": "b"}]},
+            {"set_id": "o2", "items": [{"item_id": "c"}, {"item_id": "d"}]},
+        ],
+        "valid": [{"set_id": "o3", "items": [{"item_id": "e"}, {"item_id": "f"}]}],
+        "test": [{"set_id": "o4", "items": [{"item_id": "g"}, {"item_id": "h"}]}],
+    }
+
+    def fake_download(**kwargs):
+        split = kwargs["filename"].rsplit("/", 1)[-1].split(".")[0]
+        p = tmp_path / kwargs["filename"].replace("/", "_")
+        p.write_text(json.dumps(outfits_json[split]))
+        return str(p)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+
+    calls = []
+
+    def spy(outfits, seed=0, max_positives=None):
+        calls.append((sorted(outfits), seed, max_positives))
+        raise SystemExit("spy: training-pair call pinned")
+
+    monkeypatch.setattr(mod, "generate_pairs", spy)
+    with pytest.raises(SystemExit, match="spy"):
+        mod.main([])
+    assert calls == [(["o1", "o2"], 0, mod.POS_CAP)]
+
+
+def test_eval_only_partial_embedding_cache_exits_loudly(monkeypatch, tmp_path):
+    # Review follow-up (Minor): held-out outfits referencing items missing
+    # from a partial item_embeddings.npz must fail with the project's loud
+    # message, not a raw KeyError from np.stack deep inside pair_scores.
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(mod, "MODELS", tmp_path / "models")
+    embs = _fake_embeddings(n=4)  # only item0..item3 cached
+    mod.save_checkpoint(embs, tmp_path / "cache" / "item_embeddings.npz")
+    json.dump({"outfits": {"o1": ["item0", "item1"], "o2": ["item2", "item3"],
+                           "o3": ["item4", "item5"]},
+               "split_of": {"o1": "train", "o2": "train", "o3": "valid"}},
+              open(tmp_path / "cache" / "outfits_splits.json", "w"))
+    pos, neg = _pairs(embs)
+    model_path = mod.train_and_export(embs, pos[:2], neg[:2],
+                                      tmp_path / "models" / "compat",
+                                      epochs=1, batch_size=2)
+    with pytest.raises(SystemExit, match="missing from"):
+        mod.main(["--eval-only", str(model_path)])

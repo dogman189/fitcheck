@@ -245,8 +245,16 @@ def _held_out_pairs(item_embeddings: dict, held: dict) -> tuple:
     Positives: within-outfit combos of the held-out outfits. Negatives:
     random cross-outfit pairs plus hard negatives mined INSIDE the held-out
     view only — train items never leak in as partners (nondisjoint splits
-    reuse items across splits).
+    reuse items across splits). Items missing from the embedding cache
+    (partial item_embeddings.npz) exit loudly, not as a raw KeyError from
+    np.stack deep inside pair_scores.
     """
+    missing = sorted({it for its in held.values() for it in its}
+                     - set(item_embeddings))
+    if missing:
+        sys.exit(f"held-out outfits reference {len(missing)} item(s) missing "
+                 f"from the embedding cache (e.g. {missing[0]}) — re-run the "
+                 "full trainer to refresh cache/item_embeddings.npz")
     e_pos, e_rand = generate_pairs(held, seed=EVAL_SEED)
     e_hard = mine_hard_negatives(item_embeddings, held,
                                  k=HARD_K, cap=HARD_CAP, seed=EVAL_SEED)
@@ -267,10 +275,13 @@ def _report_and_save_metrics(metrics: dict) -> None:
 def _run_eval_only(model_path) -> None:
     """Baseline an existing model: score held-out pairs, save metrics, exit.
 
-    No token, no login, no download, no training — every cache must be warm
-    (item_embeddings.npz + outfits_splits.json). Check order is pinned:
-    embeddings -> held-out outfits -> the model itself, so the failure you
-    see is always the one to fix first.
+    Warm caches mean no token, no login, no download, no training. The one
+    exception: cold outfit metadata is fetched (3 small JSONs) using a
+    STORED token — never prompted — because the alternative (forcing a full
+    trainer run to populate the metadata) would overwrite the very model
+    being baselined. Check order is pinned: embeddings -> held-out outfits
+    -> the model itself, so the failure you see is always the one to fix
+    first.
     """
     import keras
 
@@ -280,12 +291,21 @@ def _run_eval_only(model_path) -> None:
                  "(python training/train_local.py) to build item_embeddings.npz")
     pending = load_checkpoint(ckpt_path)
 
-    # Held-out outfits need the split metadata; eval-only stays offline, so
-    # missing metadata is a loud exit, not a hidden download.
+    # Held-out outfits need the split metadata. Warm metadata -> pure cache
+    # read; cold metadata -> fetch the 3 small outfit JSONs with a stored
+    # token (HF_TOKEN env or the one login() persisted). No token at all ->
+    # loud exit pointing at the full trainer, which stores one.
     meta_path = CACHE / "outfits_splits.json"
     if not meta_path.exists():
-        sys.exit("no cached outfit metadata — run the full trainer once to "
-                 "populate cache/outfits_splits.json, then retry --eval-only")
+        token = os.environ.get("HF_TOKEN", "").strip()
+        if not token:
+            from huggingface_hub import get_token
+
+            token = (get_token() or "").strip()
+        if not token:
+            sys.exit("no cached outfit metadata and no HF token — run the "
+                     "full trainer once (it stores the token and populates "
+                     "cache/outfits_splits.json), then retry --eval-only")
     outfits, split_of = _load_outfits(str(CACHE))
     held = _held_out(outfits, split_of)
     if not held:
