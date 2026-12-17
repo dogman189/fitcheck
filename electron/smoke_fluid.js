@@ -70,6 +70,48 @@ const SIZES = [
   { name: "floor", width: 560, height: 440 },
 ];
 
+// A photo rendered in the rated state (result panel visible, so the dropzone
+// has shrunk): the preview image must stay inside the dropzone's content box
+// at a skinny tall window — where the dropzone is narrow but the preview's
+// height cap is tall — and at the default window. Square aspect: its rendered
+// width is min(160px, height cap), so it hits the width cap on tall windows.
+const PHOTO_SVG =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#808080"/></svg>'
+  );
+const PHOTO_SIZES = [
+  { name: "skinny tall", width: 560, height: 1200 },
+  { name: "default", width: 760, height: 600 },
+];
+
+// Inside the page: show the preview with a real image and the result panel
+// (the rated state), then report the image's right edge vs the dropzone's
+// content-box right edge. Resolves when the image finishes loading.
+const PHOTO_MEASURE = `
+(photoSrc) => {
+  const preview = document.getElementById("preview");
+  const dropzone = document.getElementById("dropzone");
+  const result = document.getElementById("result");
+  preview.hidden = false;
+  preview.src = photoSrc;
+  result.hidden = false; // rated state: dropzone and result side by side
+  return new Promise((resolve) => {
+    preview.onload = () => {
+      const p = preview.getBoundingClientRect();
+      const d = dropzone.getBoundingClientRect();
+      const cs = getComputedStyle(dropzone);
+      resolve({
+        previewWidth: p.width,
+        previewRight: p.right,
+        zoneContentRight: d.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+        windowRight: window.innerWidth,
+      });
+    };
+  });
+}
+`;
+
 // The CSS contract, mirrored from styles.css. main's cap is anchored to the
 // default window: a 640px box at 760px wide, +1px per px above it, ceilinged
 // at 1148px (1100px of content). Ring: clamp(96px, 12vw, 176px). Preview cap:
@@ -209,6 +251,35 @@ app.whenReady().then(async () => {
         blockOk ? "" : `computed display is ${m.mainDisplay}`
       );
     }
+  }
+
+  // Photo bounds: with a real image in the rated state, the preview must not
+  // escape the dropzone's content box. Regression guard for the skinny-tall
+  // report: the dropzone shrinks to its 180px min-width on narrow windows
+  // while the preview's height cap grows with window height, so a fixed
+  // width cap alone let the photo spill into (and past) the dashed border.
+  for (const size of PHOTO_SIZES) {
+    win.setContentSize(size.width, size.height);
+    const resized = await waitForViewport(win, size.width, size.height);
+    const at = `${size.name} ${size.width}x${size.height}`;
+    report(
+      `viewport resized to photo ${at}`,
+      resized,
+      resized ? "" : `page viewport never reached ${size.width}x${size.height}`
+    );
+
+    const pm = await win.webContents.executeJavaScript(
+      `(${PHOTO_MEASURE})(${JSON.stringify(PHOTO_SVG)})`
+    );
+
+    const inZone = pm.previewRight <= pm.zoneContentRight + 1;
+    report(
+      `photo stays inside the dropzone at ${at}`,
+      inZone,
+      inZone
+        ? ""
+        : `photo right edge is ${Math.round(pm.previewRight)}px, dropzone content ends at ${Math.round(pm.zoneContentRight)}px (photo is ${Math.round(pm.previewWidth)}px wide)`
+    );
   }
 
   // The floor lives in main.js (this harness builds its own window, so it

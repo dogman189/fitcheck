@@ -209,8 +209,10 @@ h1 {
   /* Both caps together: a portrait photo can't push the privacy footer out
      of the window at any size (aspect ratio is preserved automatically).
      The height cap tracks the window: 25vh is exactly today's 150px at the
-     default 600px height. */
-  max-width: 160px;
+     default 600px height. The width cap yields to the container: on skinny
+     windows the rated-state dropzone shrinks below 160px, and a fixed cap
+     let the photo spill past its dashed border (100% keeps it inside). */
+  max-width: min(160px, 100%);
   max-height: clamp(120px, 25vh, 240px);
   border-radius: 8px;
 }
