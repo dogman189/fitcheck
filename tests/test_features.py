@@ -1,5 +1,5 @@
 import numpy as np
-from fitcheck_ml.features import extract_features
+from fitcheck_ml.features import extract_features, outfit_features
 
 def _solid(h, w, rgb):
     img = np.zeros((h, w, 3), dtype=np.uint8); img[:, :] = rgb; return img
@@ -66,3 +66,20 @@ def test_distinct_colorful_outfit_still_counts_many_colors():
                            (255, 255, 0), (255, 0, 255), (0, 255, 255)]):
         img[k * 40:(k + 1) * 40] = c
     assert extract_features(img)["color_count"] > 5
+
+
+def test_outfit_features_sees_both_bands():
+    top = _solid(100, 200, (200, 50, 50))
+    bot = _solid(100, 200, (40, 40, 120))
+    f = outfit_features([top, bot])
+    assert len(f["palette"]) == 2 and set(f) == set(extract_features(top))
+
+
+def test_outfit_features_single_band_matches_extract_features():
+    img = _solid(100, 100, (120, 60, 30))
+    assert outfit_features([img]) == extract_features(img)
+
+
+def test_outfit_features_empty_bands_does_not_crash():
+    f = outfit_features([])
+    assert set(f) >= {"brightness", "color_count", "palette"}

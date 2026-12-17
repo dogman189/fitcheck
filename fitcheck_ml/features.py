@@ -61,31 +61,31 @@ def _distinct_color_count(counts: np.ndarray) -> int:
     return len({find(i) for i in range(n)})
 
 
-def extract_features(image: np.ndarray) -> dict:
-    """Extract color statistics from an RGB image.
+def _as_rgb(image: np.ndarray) -> np.ndarray:
+    """Grayscale (H, W) -> RGB (H, W, 3); RGB passes through unchanged."""
+    if image.ndim == 3:
+        return image
+    return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
 
-    Returns keys:
-      brightness: float 0-255 (mean HSV value channel)
-      saturation: float 0-1  (mean HSV saturation channel)
-      contrast:   float 0-1  (std-dev of grayscale, normalized)
-      color_count:int      (number of distinct colors with meaningful pixel mass)
-      palette:    list of up to 5 (r, g, b) tuples, most common first
-    """
-    rgb = image if image.ndim == 3 else cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
 
-    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+def _pixel_stats(pixels: np.ndarray) -> dict:
+    """Color statistics over (N, 3) uint8 pixels — the shared core of both
+    entry points below, so band-level and whole-photo features agree."""
+    img = pixels.reshape(1, -1, 3)  # cv2 needs (H, W, C)
+
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     brightness = float(np.mean(hsv[:, :, 2]))
     saturation = float(np.mean(hsv[:, :, 1]) / 255.0)
 
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     contrast = float(np.clip(np.std(gray) / 127.5, 0.0, 1.0))
 
     # Quantize each channel into 8 bins; pack (r, g, b) bin indices into one int.
-    quant = rgb // _BIN
+    quant = pixels // _BIN
     packed = (
-        quant[:, :, 0].astype(np.int32) << 10
-        | quant[:, :, 1].astype(np.int32) << 5
-        | quant[:, :, 2].astype(np.int32)
+        quant[:, 0].astype(np.int32) << 10
+        | quant[:, 1].astype(np.int32) << 5
+        | quant[:, 2].astype(np.int32)
     )
     counts = np.bincount(packed.ravel())
     color_count = _distinct_color_count(counts)
@@ -113,3 +113,30 @@ def extract_features(image: np.ndarray) -> dict:
         "color_count": color_count,
         "palette": palette,
     }
+
+
+def extract_features(image: np.ndarray) -> dict:
+    """Extract color statistics from an RGB image.
+
+    Returns keys:
+      brightness: float 0-255 (mean HSV value channel)
+      saturation: float 0-1  (mean HSV saturation channel)
+      contrast:   float 0-1  (std-dev of grayscale, normalized)
+      color_count:int      (number of distinct colors with meaningful pixel mass)
+      palette:    list of up to 5 (r, g, b) tuples, most common first
+    """
+    return _pixel_stats(_as_rgb(image).reshape(-1, 3))
+
+
+def outfit_features(bands: list) -> dict:
+    """Same keys as extract_features, computed over the pixels of all bands.
+
+    Garment bands (not the whole photo) keep background texture out of the
+    color statistics: color_count stops over-counting scenery and stops
+    collapsing to 1 on complex scenes. Empty bands -> degenerate single-black-
+    pixel stats, never a crash.
+    """
+    if not bands:
+        return extract_features(np.zeros((1, 1, 3), dtype=np.uint8))
+    pixels = np.concatenate([_as_rgb(b).reshape(-1, 3) for b in bands])
+    return _pixel_stats(pixels)
