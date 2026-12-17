@@ -52,6 +52,8 @@ Failure modes the spec implies that no single task's tests would otherwise cover
 
 The full file. It follows `smoke_theme.js`/`smoke_drop.js` (hidden window, real renderer page + preload, `executeJavaScript`) and adds a resize loop across three sizes; the floor check reads `main.js` source because the harness builds its own window and cannot exercise the floor.
 
+**Deviation found while writing it:** a fixed post-resize sleep races Chromium — an early run measured stale viewports and "passed" default checks by coincidence. The harness now polls `waitForViewport` until the page's `innerWidth/innerHeight` match the requested size and reports a per-size `viewport resized` check (26 checks total, not 23). The 8 layout failures below are unchanged.
+
 ```js
 // Regression guard for fluid window scaling (see
 // docs/superpowers/specs/2026-12-17-fluid-window-scaling-design.md): layout
@@ -264,7 +266,7 @@ app.whenReady().then(async () => {
 
 Run: `cd electron && ./node_modules/.bin/electron smoke_fluid.js`
 
-Expected: exit 1, `FAIL: 8/23 check(s) failed`. Failing now (the frozen UI the spec targets):
+Expected: exit 1, `FAIL: 8/26 check(s) failed` (26 = 23 layout checks + 3 viewport-resized checks). Failing now (the frozen UI the spec targets):
 
 - `content width tracks the window at wide 1200x900` — 640px, expected 1080px
 - `panel width tracks the window at wide 1200x900` — 592px, expected 1032px
@@ -371,7 +373,7 @@ Append at the end of the stylesheet (after the `.privacy` rule):
 
 Run: `cd electron && ./node_modules/.bin/electron smoke_fluid.js`
 
-Expected: exit 1, `FAIL: 1/23 check(s) failed` — only `main.js pins a minimum window size` (Task 3's job). All 22 layout checks green, including every default-size check (the approved look is intact).
+Expected: exit 1, `FAIL: 1/26 check(s) failed` — only `main.js pins a minimum window size` (Task 3's job). All 25 layout + viewport checks green, including every default-size check (the approved look is intact).
 
 - [ ] **Step 6: Run the existing smokes — expect green**
 
@@ -395,7 +397,7 @@ git commit -m "feat: fluid window scaling in renderer CSS"
 
 **Interfaces:**
 - Consumes: Task 2's fluid CSS; Task 1's floor-pin check (`/minWidth:\s*560/` and `/minHeight:\s*440/` against `main.js` source).
-- Produces: the 560×440 window floor; `smoke_fluid.js` fully green (23/23).
+- Produces: the 560×440 window floor; `smoke_fluid.js` fully green (26/26).
 
 - [ ] **Step 1: Add the floor to the BrowserWindow**
 
@@ -419,7 +421,7 @@ In `createWindow()` (currently `width: 760, height: 600,` with no bounds):
 
 Run: `cd electron && ./node_modules/.bin/electron smoke_fluid.js`
 
-Expected: exit 0 — 23 `ok:` lines ending with `ok: fluid layout checks passed`.
+Expected: exit 0 — 26 `ok:` lines ending with `ok: fluid layout checks passed`.
 
 - [ ] **Step 3: Full suite green**
 
