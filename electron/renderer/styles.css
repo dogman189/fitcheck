@@ -196,7 +196,10 @@ h1 {
 #preview {
   display: block;
   margin: 0 auto;
+  /* Both caps together: a portrait photo can't push the privacy footer out
+     of the 760x600 window (aspect ratio is preserved automatically). */
   max-width: 160px;
+  max-height: 150px;
   border-radius: 8px;
 }
 

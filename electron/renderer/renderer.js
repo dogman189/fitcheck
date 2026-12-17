@@ -12,6 +12,8 @@ const resultEl = document.getElementById("result");
 const ratingEl = document.getElementById("rating-value");
 const labelEl = document.getElementById("rating-label");
 const suggestionsEl = document.getElementById("suggestions");
+const ringFill = document.getElementById("ring-fill");
+const themeToggleBtn = document.getElementById("theme-toggle");
 
 let port = null;
 let busy = false;
@@ -26,6 +28,22 @@ function ratingLabel(r) {
   if (r <= 5) return "Partially coordinated — a few clashes to fix.";
   if (r <= 8) return "Mostly coordinated — small tweaks would help.";
   return "Strongly coordinated — these pieces go together.";
+}
+
+// Ring geometry: the SVG circle sits at r=38 in a 96x96 viewBox, so a full
+// score sweeps 2*PI*38 of dash and nothing. Colors follow the score bands
+// (same boundaries as ratingLabel): <=2 red, 3-5 amber, >=6 green.
+const CIRC = 2 * Math.PI * 38;
+
+function renderRating(r) {
+  ringFill.setAttribute(
+    "stroke-dasharray",
+    ((r / 10) * CIRC).toFixed(2) + " " + CIRC.toFixed(2)
+  );
+  ringFill.classList.remove("ring-green", "ring-amber", "ring-red");
+  ringFill.classList.add(r <= 2 ? "ring-red" : r <= 5 ? "ring-amber" : "ring-green");
+  ratingEl.textContent = String(r);
+  labelEl.textContent = ratingLabel(r);
 }
 
 window.fitcheck.onBackendReady((p) => {
@@ -59,6 +77,7 @@ async function rateFile(file) {
   form.append("image", file);
 
   try {
+    statusEl.classList.add("busy"); // pulse while the engine is thinking
     const res = await fetch(`http://127.0.0.1:${port}/rate`, {
       method: "POST",
       body: form,
@@ -68,8 +87,7 @@ async function rateFile(file) {
       throw new Error((body && body.detail) || `HTTP ${res.status}`);
     }
     const b = await res.json();
-    ratingEl.textContent = String(b.rating);
-    labelEl.textContent = ratingLabel(b.rating);
+    renderRating(b.rating);
     suggestionsEl.textContent = "";
     for (const tip of b.suggestions) {
       const li = document.createElement("li");
@@ -82,6 +100,7 @@ async function rateFile(file) {
     resultEl.hidden = true;
     setStatus(`Could not rate: ${err.message}`, true);
   } finally {
+    statusEl.classList.remove("busy");
     busy = false;
   }
 }
@@ -114,4 +133,10 @@ dropzone.addEventListener("dragenter", (e) => {
 dropzone.addEventListener("dragleave", (e) => {
   if (e.relatedTarget && dropzone.contains(e.relatedTarget)) return;
   dropzone.classList.remove("hover");
+});
+
+// Theme switch: the in-window control flips light/dark and remembers the
+// choice. theme.js owns resolution, persistence, and the follow-system rule.
+themeToggleBtn.addEventListener("click", () => {
+  window.fitcheckTheme.toggleTheme();
 });

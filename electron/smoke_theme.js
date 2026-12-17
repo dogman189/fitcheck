@@ -95,6 +95,67 @@ const PAGE_SCRIPT = `
       "resolveTheme() says " + JSON.stringify(r) + ", system says " + JSON.stringify(system)
   );
 
+  // --- Rating ring rendering (renderer.js) ----------------------------------
+  // The fill is proportional to the score (dasharray against the full
+  // circumference of the r=38 ring) and color-coded: <=2 red, 3-5 amber,
+  // >=6 green. The 2/3 and 5/6 boundaries are pinned explicitly, and a
+  // stale color class must never survive next to the new one.
+  if (typeof window.renderRating !== "function") {
+    push("renderRating exists", false, "window.renderRating is missing — renderer.js does not render the ring yet");
+  } else {
+    push("renderRating exists", true);
+    const fill = document.getElementById("ring-fill");
+    const ringCheck = (name, rating, wantDash, wantClass, banClasses) => {
+      window.renderRating(rating);
+      const raw = String(fill.getAttribute("stroke-dasharray") || fill.style.strokeDasharray || "");
+      const dash = parseFloat(raw.trim().split(" ")[0] || "0");
+      const okDash = Math.abs(dash - wantDash) <= 1.5;
+      const okClass = fill.classList.contains(wantClass) && !banClasses.some((c) => fill.classList.contains(c));
+      const pass = okDash && okClass;
+      push(
+        name,
+        pass,
+        pass ? "" :
+          "dash=" + dash.toFixed(2) + " (want ~" + wantDash.toFixed(2) + "), class=" + fill.getAttribute("class")
+      );
+    };
+    ringCheck("renderRating(9): green ring, ~88% full", 9, 214.88, "ring-green", ["ring-amber", "ring-red"]);
+    ringCheck("renderRating(4): amber ring, ~40% full", 4, 95.5, "ring-amber", ["ring-green", "ring-red"]);
+    ringCheck("renderRating(1): red ring, ~10% full", 1, 23.88, "ring-red", ["ring-green", "ring-amber"]);
+    ringCheck("boundary 2 stays red", 2, 47.75, "ring-red", ["ring-green", "ring-amber"]);
+    ringCheck("boundary 3 turns amber", 3, 71.63, "ring-amber", ["ring-green", "ring-red"]);
+    ringCheck("boundary 5 stays amber", 5, 119.38, "ring-amber", ["ring-green", "ring-red"]);
+    ringCheck("boundary 6 turns green", 6, 143.26, "ring-green", ["ring-amber", "ring-red"]);
+
+    // The verdict line follows the score bands (ratingLabel()).
+    window.renderRating(1);
+    const low = document.getElementById("rating-label").textContent;
+    window.renderRating(9);
+    const high = document.getElementById("rating-label").textContent;
+    push(
+      "verdict line follows the score",
+      low !== "" && high !== "" && low !== high,
+      "low=" + JSON.stringify(low) + " high=" + JSON.stringify(high)
+    );
+  }
+
+  // --- Toggle wiring (renderer.js) -------------------------------------------
+  // Clicking the in-window switch must flip the applied theme and persist it
+  // (renderer.js wires the button to fitcheckTheme.toggleTheme()).
+  const toggleBtn = document.getElementById("theme-toggle");
+  if (!toggleBtn) {
+    push("theme toggle button exists", false, "#theme-toggle is missing");
+  } else {
+    const prior = document.documentElement.dataset.theme;
+    toggleBtn.click();
+    const now = document.documentElement.dataset.theme;
+    const stored = localStorage.getItem("fitcheck-theme");
+    const pass = now !== prior && stored === now;
+    push("toggle click flips theme and persists", pass, pass ? "" : "before=" + prior + " after=" + now + " stored=" + stored);
+    // Leave the page clean for any future check.
+    localStorage.removeItem("fitcheck-theme");
+  }
+
   return out;
 })()
 `;
