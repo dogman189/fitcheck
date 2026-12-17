@@ -18,6 +18,10 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 760,
     height: 600,
+    // Floor for the fluid layout: below this the page degrades to scroll.
+    // The layout is verified to hold at exactly this size (smoke_fluid.js).
+    minWidth: 560,
+    minHeight: 440,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
     },
