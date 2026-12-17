@@ -1,0 +1,118 @@
+"""Mediapipe pose-landmark garment bands, wired offline-safe.
+
+Shoulder/hip/ankle landmarks locate the two garment bands directly — no
+color-jump guessing, which street photos defeat (garment transitions can be
+smooth as a background edge). The pose model asset is cached on first use
+(download once, like the keras backbone); every failure mode — missing
+asset, failed download, import error, no person, degenerate geometry —
+degrades to None and bands.garment_bands falls back to border-bar stripping
++ color-jump segmentation. Tests inject fakes; nothing here runs in CI.
+"""
+
+import os
+import urllib.request
+
+import numpy as np
+
+POSE_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+)
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_DEFAULT_ASSET = os.path.join(_REPO_ROOT, "models", "pose_landmarker_lite.task")
+
+# Module-level cache: the landmarker is created once per process (the model
+# asset itself is cached on disk; this avoids re-creating it per request).
+_LANDMARKER = None
+
+
+class PoseAssetError(Exception):
+    """The pose model asset is missing and could not be fetched."""
+
+
+def pose_asset_path() -> str:
+    """Where the pose model asset lives; FITCHECK_POSE_PATH overrides."""
+    return os.environ.get("FITCHECK_POSE_PATH", _DEFAULT_ASSET)
+
+
+def _ensure_asset(path: str) -> str:
+    """Return the asset path, downloading it once if missing."""
+    if os.path.exists(path):
+        return path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        urllib.request.urlretrieve(POSE_URL, path)
+    except Exception as exc:  # offline, DNS, 404 — all degrade the same way
+        raise PoseAssetError(f"pose asset unavailable: {exc}") from exc
+    return path
+
+
+def _get_landmarker():
+    """Create (and cache) the mediapipe PoseLandmarker; raise on any failure.
+
+    The mediapipe import is lazy so module import stays cheap and the
+    failure surfaces here — where person_bands can catch it — not at import.
+    """
+    global _LANDMARKER
+    if _LANDMARKER is None:
+        asset = _ensure_asset(pose_asset_path())
+        import mediapipe as mp
+        from mediapipe.tasks.python import vision
+        from mediapipe.tasks.python.core import base_options
+
+        _LANDMARKER = vision.PoseLandmarker.create_from_options(
+            vision.PoseLandmarkerOptions(
+                base_options=base_options.BaseOptions(model_asset_path=asset),
+                num_poses=1,
+            )
+        )
+    return _LANDMARKER
+
+
+def bands_from_landmarks(rgb: np.ndarray, landmarks) -> list | None:
+    """Pure geometry: normalized (x, y) landmarks -> [top_band, bottom_band].
+
+    top = shoulders (padded up for hat/hair, which landmarks miss) to hips;
+    bottom = hips to ankles. Columns span all landmarks plus 8% padding.
+    Degenerate geometry (bands shorter than 8 rows) -> None.
+    """
+    h, w = rgb.shape[:2]
+    ys = np.array([p[1] for p in landmarks]) * h
+    xs = np.array([p[0] for p in landmarks]) * w
+    shoulder = (ys[11] + ys[12]) / 2
+    hip = (ys[23] + ys[24]) / 2
+    ankle = (ys[27] + ys[28]) / 2
+    pad_x = 0.08 * (xs.max() - xs.min() + 1)
+    x0 = int(max(0, xs.min() - pad_x))
+    x1 = int(min(w, xs.max() + pad_x))
+    top_pad = 0.10 * (ankle - shoulder + 1)
+    top = rgb[int(max(0, shoulder - top_pad)):int(hip), x0:x1]
+    bot = rgb[int(hip):int(min(h, ankle + top_pad)), x0:x1]
+    if top.shape[0] < 8 or bot.shape[0] < 8:
+        return None
+    return [top, bot]
+
+
+def person_bands(rgb: np.ndarray, landmarker=None) -> list | None:
+    """Pose-located garment bands, or None on ANY failure (offline-safe).
+
+    An injected landmarker receives the raw RGB array (test seam); the real
+    path wraps it in mp.Image and creates the cached landmarker on first
+    use. No exception ever escapes: bands.garment_bands relies on this to
+    fall back cleanly.
+    """
+    try:
+        if landmarker is None:
+            landmarker = _get_landmarker()
+            import mediapipe as mp
+
+            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        else:
+            image = rgb
+        res = landmarker.detect(image)
+        lms = res.pose_landmarks
+        if not lms:
+            return None
+        return bands_from_landmarks(rgb, [(lm.x, lm.y) for lm in lms[0]])
+    except Exception:
+        return None
