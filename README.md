@@ -6,10 +6,9 @@ together?") plus 2–3 improvement tips.
 
 - **Coordination, not style/quality** — the rating answers whether the pieces
   work together, nothing more.
-- **Runs entirely on your machine.** The TensorFlow compatibility model is
-  trained on Google Colab (public Polyvore data), exported, and then runs
-  locally/offline. **Your photos never leave your computer** — they are only
-  ever sent to the local backend.
+- **Runs entirely on your machine.** Rating is deterministic color analysis
+  on pose-located garment bands — no runtime internet, ever. **Your photos
+  never leave your computer** — they are only ever sent to the local backend.
 - Tips come from a deterministic template bank — no LLM, no internet at
   runtime.
 
@@ -19,17 +18,21 @@ together?") plus 2–3 improvement tips.
 electron/ (native UI)  ──spawns──▶  backend/ (FastAPI, local uvicorn)
                                       │
                                       ▼
-                     fitcheck_ml/  perceive garment regions in the photo
-                                   → embed each region (frozen MobileNetV2
-                                     backbone → 128-d vectors)
-                                   → score every pair with the compatibility
-                                     model (trained on Polyvore)
-                                   → aggregate to a 0–1 score → 0–10 rating
-                                   → photo features → issue detection → tips
+                      fitcheck_ml/  locate garment bands (mediapipe pose
+                                    landmarks — shoulders → hips → ankles;
+                                    offline or no person: border-bar strip +
+                                    color-jump segmentation fallback)
+                                    → color features on the bands (palette,
+                                      color count, contrast)
+                                    → deterministic cohesion score → 0–10 rating
+                                    → features → issue detection → tips
 ```
 
-The compatibility model is trained in `training/fitcheck_train.ipynb` (Google
-Colab) on the Polyvore Outfits dataset and exported to `models/compat.keras`.
+The pair compatibility model is **out of the runtime path**: on worn/street
+photos its scores track crop background texture, not garment compatibility
+(see `docs/superpowers/specs/2026-12-16-feature-based-rating-design.md`).
+It stays on disk for a future domain retrain on worn photos; the training
+path below is kept for that retrain.
 
 ## Setup
 
@@ -44,20 +47,24 @@ python3.12 -m venv .venv
 # 2. Electron app dependencies
 cd electron && npm install && cd ..
 
-# 3. A model at models/compat.keras — see "The model" below.
-mkdir -p models
+# 3. One-time warm-up (needs internet ONCE): downloads the mediapipe pose
+#    asset (~6 MB) into models/. Afterwards, rating is fully offline —
+#    no runtime internet, ever.
+.venv/bin/python -c "from fitcheck_ml.pose import _ensure_asset, pose_asset_path; \
+_ensure_asset(pose_asset_path())"
 
-# 4. One-time warm-up (needs internet ONCE): downloads the frozen
-#    ImageNet MobileNetV2 backbone (~50 MB) into ~/.keras. Afterwards,
-#    rating is fully offline — no runtime internet, ever.
-.venv/bin/python -c "from fitcheck_ml.embedding import embed; import numpy as np; \
-embed(np.zeros((224, 224, 3), np.uint8))"
+# 4. Optional: a pair-model checkpoint at models/compat.keras — training
+#    only, see "The pair model" below. Rating does not need it.
 ```
 
-## The model
+## The pair model (training-only)
 
-**Option A — quick start (stub model).** An untrained model still runs the
-full pipeline end-to-end; ratings will be rough until you train:
+Rating does not use the pair model (see "How it works"). Everything below is
+for a future domain retrain on worn photos — you can skip all of it and the
+app still rates photos.
+
+**Option A — quick start (stub checkpoint).** Exports an untrained model,
+useful only to smoke-test the training path:
 
 ```bash
 mkdir -p models
@@ -78,8 +85,8 @@ export_model(build_model(embedding_dim=128), 'models/compat')"
    `MyDrive/fitcheck/fitcheck_ml.zip` (the notebook says where).
 4. Run the cells. When done, download
    `MyDrive/fitcheck/models/compat.keras` from Drive and place it at
-   **`models/compat.keras`** in this repo (the exact path the backend loads;
-   override with `FITCHECK_MODEL_PATH` if you keep it elsewhere).
+   **`models/compat.keras`** in this repo (the checkpoint's home for the
+   future retrain; rating does not load it).
 
 **Option C — train on your own Windows PC (no Colab).** Copy this repo to the
 PC and run:

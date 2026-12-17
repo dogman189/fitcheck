@@ -21,7 +21,8 @@ if [ ! -d electron/node_modules ]; then
 fi
 
 # Fail fast with a clear message if backend dependencies are broken.
-if ! .venv/bin/python -c "import fastapi, uvicorn, cv2, tensorflow" 2>/dev/null; then
+# (tensorflow is training-only now; rating needs fastapi/uvicorn/cv2/mediapipe.)
+if ! .venv/bin/python -c "import fastapi, uvicorn, cv2, mediapipe" 2>/dev/null; then
   echo "error: backend dependencies incomplete. Run:" >&2
   echo "  .venv/bin/pip install -r requirements.txt" >&2
   exit 1
