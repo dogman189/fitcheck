@@ -28,8 +28,13 @@ def _distinct_color_count(counts: np.ndarray) -> int:
     if total == 0:
         return 0
     sig = np.flatnonzero(counts >= _MIN_BIN_FRAC * total)
-    if sig.size == 0:
-        return 1  # everything is sub-threshold noise; treat as a single color
+    if sig.size == 0 and total > 0:
+        # No bin carries enough pixel mass (complex scene or heavy noise):
+        # falling back to "one color" here silently disables the color_clash
+        # gate on exactly the photos it exists for. Rescue by merging the top
+        # 8 occupied bins instead — still perceptually distinct, never 1.
+        occupied = np.flatnonzero(counts > 0)
+        sig = occupied[np.argsort(-counts[occupied])[:8]]
     # RGB center of each significant bin (same decode used for palette below).
     r = ((sig >> 10) & 31) * _BIN + _BIN // 2
     g = ((sig >> 5) & 31) * _BIN + _BIN // 2
@@ -85,7 +90,7 @@ def extract_features(image: np.ndarray) -> dict:
     counts = np.bincount(packed.ravel())
     color_count = _distinct_color_count(counts)
 
-    order = np.argsort(counts, kind="stable")
+    order = np.argsort(-counts, kind="stable")  # most common bin first
     palette = []
     for idx in order:
         if counts[idx] == 0:

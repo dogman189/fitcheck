@@ -45,6 +45,19 @@ def test_muted_colorway_with_noise_is_not_too_many_colors():
     assert extract_features(_muted_outfit())["color_count"] <= 5
 
 
+def test_palette_is_not_always_empty():
+    f = extract_features(_solid(200, 200, (120, 60, 30)))
+    assert len(f["palette"]) >= 1 and f["palette"][0] == (112, 48, 16)  # bin centers
+
+
+def test_noisy_multicolor_scene_counts_multiple_colors():
+    # uniform random pixels: every quantization bin holds < 1% of pixels
+    rng = np.random.default_rng(3)
+    img = rng.integers(0, 256, (120, 120, 3)).astype(np.uint8)
+    assert extract_features(img)["color_count"] >= 2
+    assert len(extract_features(img)["palette"]) >= 2
+
+
 def test_distinct_colorful_outfit_still_counts_many_colors():
     """Guard against over-correcting: six clearly distinct saturated colors
     must still read as too many, or too_many_colors never fires again."""
