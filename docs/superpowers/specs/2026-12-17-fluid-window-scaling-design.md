@@ -1,7 +1,7 @@
 # Fitcheck Fluid Window Scaling — Design
 
 **Date:** 2026-12-17
-**Status:** design approved in conversation (fluid layout chosen over proportional zoom); this doc records the decisions and what's left to the builder.
+**Status:** design approved in conversation (fluid layout chosen over proportional zoom); corrected during planning — three design values adjusted so the default-window look stays pixel-identical (see Design bullets). This doc records the decisions and what's left to the builder.
 
 ## Intent
 
@@ -36,10 +36,10 @@ The Fitcheck window is resizable (Electron default; `main.js` sets no bounds), b
 
 ## Design (the how, as decided)
 
-- **Fill the window:** remove `main`'s 640px cap; add a 1100px sanity cap, centered beyond it, so ultra-wide windows don't scatter the layout. *(call: cap value)*
+- **Fill the window (corrected during planning):** a plain cap removal widens the default-window content from 592px to 712px, breaking the pixel-identical goal. Anchor the cap to the default window instead: `main { max-width: min(1148px, 640px + max(0px, 100vw - 760px)) }` — a 640px box (today's exact look) at a 760px window, growing 1:1 with the window above that, ceilinged at a 1148px box (1100px of content, the approved sanity cap). Below the default width the cap never binds, so narrow windows fill exactly as today. Continuous at every size — no jump when crossing the default. *(call: cap formula)*
 - **Ring grows with space:** `#ring { width: clamp(96px, 12vw, 176px) }` (SVG scales via viewBox; height follows). Pixel-identical at 760×600 (12vw = 91px < 96px floor), grows on wide windows. No JS change. *(call: clamp values)*
-- **Photo preview:** replace the fixed `max-height: 150px` overflow guard with `clamp(120px, 30vh, 240px)`; keep `max-width: 160px`. The old cap existed only to stop window overflow; the vh-based clamp keeps that guarantee at any height. *(call: clamp values)*
-- **App-style height:** `main` becomes a full-height flex column (`min-height: 100vh`); the privacy footer pins to the window bottom (`margin-top: auto`) instead of floating mid-content in tall windows. At 760×600 the content already nearly fills the viewport, so nothing moves by default. *(call: footer pinning)*
+- **Photo preview (corrected during planning):** replace the fixed `max-height: 150px` overflow guard with `clamp(120px, 25vh, 240px)` — not 30vh, which resolves to 180px at the default 600px height and would change the photo-dropped look; 25vh is exactly today's 150px at default. Keep `max-width: 160px`. The old cap existed only to stop window overflow; the vh-based clamp keeps that guarantee at any height. (The real app's viewport is ~575px tall under the macOS titlebar, so the live cap is ~144px there — an invisible ~6px nuance in the photo state only.) *(call: clamp values)*
+- **App-style height (corrected during planning):** measured, the content at 760×600 is ~350px tall — it does *not* fill the viewport, so pinning the footer unconditionally would move it ~250px down at the default window and break the pixel-identical goal. Pin only in windows meaningfully taller than default: `@media (min-height: 700px)` turns `main` into a full-height flex column (`min-height: 100vh`) and pins the privacy footer to the window bottom (`margin-top: auto`). At the default window and below, `main` stays a plain block and the footer stays in flow — nothing moves. *(call: footer pinning)*
 - **A floor:** `minWidth: 560, minHeight: 440` on the BrowserWindow in `main.js`. Below the floor the layout degrades to scroll; nothing breaks. *(call: floor values)*
 - **Typography fixed:** every `font-size` stays as-is (11–26px). The toggle, pills, and status bar keep their sizes — controls don't inflate with the window.
 
