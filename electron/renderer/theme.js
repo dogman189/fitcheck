@@ -1,0 +1,52 @@
+// Fitcheck theme: light/dark with a manual override.
+//
+// This script loads in <head>, so the resolved theme is applied before the
+// body paints — no flash of the wrong theme. A manual flip (stored in
+// localStorage as "fitcheck-theme") wins over the system appearance; with no
+// override stored, the app follows macOS Light/Dark live.
+
+(() => {
+  const KEY = "fitcheck-theme";
+
+  // The stored override, or null when absent/invalid.
+  function stored() {
+    const v = localStorage.getItem(KEY);
+    return v === "light" || v === "dark" ? v : null;
+  }
+
+  function systemTheme() {
+    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  // Override first, system appearance otherwise.
+  function resolveTheme() {
+    return stored() !== null ? stored() : systemTheme();
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    // The toggle button does not exist yet on the pre-redesign page; guard
+    // so this module also works before the markup lands.
+    const toggle = document.getElementById("theme-toggle");
+    if (toggle) toggle.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
+  }
+
+  function toggleTheme() {
+    const next = resolveTheme() === "dark" ? "light" : "dark";
+    localStorage.setItem(KEY, next);
+    applyTheme(next);
+  }
+
+  function initTheme() {
+    applyTheme(resolveTheme());
+    // Follow the system only while no manual override is stored — a flip is
+    // a deliberate choice and must not be undone by a later system change.
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", () => {
+      if (stored() === null) applyTheme(resolveTheme());
+    });
+  }
+
+  window.fitcheckTheme = { resolveTheme, applyTheme, toggleTheme, initTheme };
+  initTheme();
+})();
