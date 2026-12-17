@@ -328,7 +328,8 @@ def main(argv=None) -> None:
     parser.add_argument(
         "--eval-only", metavar="MODEL_PATH",
         help="baseline an existing model on held-out valid/test outfits and "
-             "exit — no token, no download, no training (caches must be warm)",
+             "exit — never retrains; warm caches run fully offline, cold "
+             "outfit metadata is fetched with a stored HF token (never prompted)",
     )
     args = parser.parse_args(argv)
 

@@ -485,3 +485,25 @@ def test_eval_only_partial_embedding_cache_exits_loudly(monkeypatch, tmp_path):
                                       epochs=1, batch_size=2)
     with pytest.raises(SystemExit, match="missing from"):
         mod.main(["--eval-only", str(model_path)])
+
+
+def test_eval_only_cold_metadata_without_token_exits(monkeypatch, tmp_path):
+    # Review follow-up (Minor): the cold-metadata fetch needs a stored token
+    # (HF_TOKEN env or get_token(); hub >= 2.x returns None, never raises,
+    # when none exists). With neither, exit loudly — never prompt, never let
+    # hf_hub_download traceback.
+    import huggingface_hub
+
+    mod = _load_trainer()
+    monkeypatch.setattr(mod, "CACHE", tmp_path / "cache")
+    mod.save_checkpoint(_fake_embeddings(n=4), tmp_path / "cache" / "item_embeddings.npz")
+    # no outfits_splits.json in tmp cache -> metadata is cold
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: None)
+
+    def boom():
+        raise AssertionError("eval-only must never prompt for a token")
+
+    monkeypatch.setattr(mod, "_hf_token", boom)
+    with pytest.raises(SystemExit, match="no HF token"):
+        mod.main(["--eval-only", str(tmp_path / "models" / "compat.keras")])
