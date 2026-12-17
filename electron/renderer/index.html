@@ -12,35 +12,66 @@
   </head>
   <body>
     <main>
-      <h1>Fitcheck</h1>
-      <p class="subtitle">
-        Drop a photo of an outfit you're wearing — get a 0–10 rating of how
-        well the pieces coordinate, plus tips. Your photo stays on this
-        machine.
-      </p>
+      <header class="app-header">
+        <div class="title-row">
+          <h1>Fitcheck</h1>
+          <button
+            id="theme-toggle"
+            class="theme-toggle"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Dark mode"
+          >
+            <span class="toggle-icon" aria-hidden="true">☀</span>
+            <span class="toggle-track"><span class="toggle-knob"></span></span>
+            <span class="toggle-icon" aria-hidden="true">☾</span>
+          </button>
+        </div>
+        <p class="subtitle">
+          Drop a photo of an outfit you're wearing — get a 0–10 rating of how
+          well the pieces coordinate, plus tips.
+        </p>
+      </header>
 
       <p id="status" class="status" role="status">
         Starting the rating engine…
       </p>
 
-      <div id="dropzone" class="dropzone">
-        <p class="drop-label">
-          Drag &amp; drop a photo (JPEG or PNG)<br />or
-          <button id="pick" type="button">choose a file</button>
-        </p>
-        <input id="file-input" type="file" accept="image/jpeg,image/png" hidden />
-        <img id="preview" alt="outfit preview" hidden />
-      </div>
-
-      <section id="result" class="result" hidden>
-        <div class="rating">
-          <span id="rating-value" class="rating-value"></span>
-          <span class="outof">/10</span>
-          <p id="rating-label" class="rating-label"></p>
+      <section class="panel">
+        <div id="dropzone" class="dropzone">
+          <p class="drop-label">
+            Drag &amp; drop a photo (JPEG or PNG)<br />or
+            <button id="pick" type="button">choose a file</button>
+          </p>
+          <input id="file-input" type="file" accept="image/jpeg,image/png" hidden />
+          <img id="preview" alt="outfit preview" hidden />
         </div>
-        <h2>Suggestions</h2>
-        <ul id="suggestions"></ul>
+
+        <section id="result" class="result" hidden>
+          <div class="rating">
+            <svg id="ring" viewBox="0 0 96 96" width="96" height="96" aria-hidden="true">
+              <circle class="ring-track" cx="48" cy="48" r="38" stroke-width="8" fill="none" />
+              <circle
+                id="ring-fill"
+                cx="48"
+                cy="48"
+                r="38"
+                stroke-width="8"
+                fill="none"
+                transform="rotate(-90 48 48)"
+              />
+              <text id="rating-value" x="48" y="56" text-anchor="middle" font-size="26" font-weight="700"></text>
+              <text class="ring-outof" x="48" y="72" text-anchor="middle" font-size="10">/10</text>
+            </svg>
+            <p id="rating-label" class="rating-label"></p>
+          </div>
+          <h2 class="suggestions-heading">Suggestions</h2>
+          <ul id="suggestions" class="suggestions"></ul>
+        </section>
       </section>
+
+      <footer class="privacy">Your photo stays on this machine.</footer>
     </main>
     <script src="renderer.js"></script>
   </body>

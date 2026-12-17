@@ -1,14 +1,44 @@
+/* Fitcheck renderer styles.
+ *
+ * One layout, two palettes: every color is a custom property — dark is the
+ * :root default, light overrides the same names via [data-theme]. theme.js
+ * sets documentElement.dataset.theme before first paint, so the two themes
+ * are the same stylesheet and cannot drift apart. */
+
 :root {
-  --bg: #16171b;
-  --panel: #1f2228;
+  --bg: #101216;
+  --panel: #1b1f26;
+  --border: #2a2f37;
   --text: #e8e6e3;
   --muted: #9aa0a6;
-  --accent: #7fd1a8;
-  --error: #f28b8b;
+  --accent: #6fe0b0;
+  --amber: #e0b45c;
+  --red: #e06c6c;
+  --ring-track: #262b33;
+  --zone-dash: #3a4250;
+}
+
+:root[data-theme="light"] {
+  --bg: #f5f5f7;
+  --panel: #ffffff;
+  --border: #e3e4e8;
+  --text: #1d1d1f;
+  --muted: #86868b;
+  --accent: #2f9e6e;
+  --amber: #b97c1c;
+  --red: #c44a4a;
+  --ring-track: #e2e5ea;
+  --zone-dash: #c8ccd4;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* The hidden attribute must beat author display rules (e.g. #preview's
+   display: block), or hidden elements paint instead of disappearing. */
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -21,37 +51,123 @@ body {
 main {
   max-width: 640px;
   margin: 0 auto;
-  padding: 32px 24px;
+  padding: 28px 24px;
+}
+
+/* --- header ----------------------------------------------------------- */
+
+.app-header {
+  margin-bottom: 16px;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
 }
 
 h1 {
-  margin: 0 0 4px;
-  font-size: 28px;
+  margin: 0;
+  font-size: 26px;
 }
 
 .subtitle {
-  margin: 0 0 20px;
+  margin: 0;
   color: var(--muted);
+  font-size: 13px;
   line-height: 1.5;
 }
+
+/* Theme toggle: sun / switch / moon, top right. */
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.toggle-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ring-track);
+  border: 1px solid var(--border);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+
+/* Dark selected -> knob slides right (light -> knob stays left). */
+:root[data-theme="dark"] .toggle-knob {
+  transform: translateX(16px);
+}
+
+/* --- status ----------------------------------------------------------- */
 
 .status {
   margin: 0 0 16px;
   padding: 10px 14px;
   border-radius: 8px;
   background: var(--panel);
+  border: 1px solid var(--border);
   color: var(--muted);
+  font-size: 13px;
 }
 
 .status.error {
-  color: var(--error);
+  color: var(--red);
 }
 
+/* Pulses while the engine is rating (class added by renderer.js). */
+.status.busy {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* --- panel: photo left, rating right ---------------------------------- */
+
+.panel {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+/* While no result is shown (#result is [hidden], so it is not a flex item
+   then) the zone takes the whole row; side by side once a rating lands. */
 .dropzone {
-  margin: 0 0 20px;
-  padding: 36px 20px;
-  border: 2px dashed #3a3f47;
+  flex: 1 1 0;
+  min-width: 180px;
+  padding: 24px 16px;
+  border: 2px dashed var(--zone-dash);
   border-radius: 12px;
+  background: var(--panel);
   text-align: center;
   cursor: pointer;
 }
@@ -61,65 +177,127 @@ h1 {
 }
 
 .drop-label {
-  margin: 0;
+  margin: 0 0 10px;
   color: var(--muted);
+  font-size: 13px;
   line-height: 1.6;
 }
 
 #pick {
-  background: var(--panel);
+  background: var(--bg);
   color: var(--text);
-  border: 1px solid #3a3f47;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 14px;
+  font-size: 13px;
   cursor: pointer;
 }
 
 #preview {
   display: block;
-  margin: 16px auto 0;
-  max-width: 240px;
+  margin: 0 auto;
+  max-width: 160px;
   border-radius: 8px;
 }
 
 .result {
-  padding: 20px;
+  flex: 2 1 0;
+  padding: 16px;
   background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 
+/* --- rating ----------------------------------------------------------- */
+
 .rating {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
   margin-bottom: 12px;
 }
 
-.rating-value {
-  font-size: 64px;
-  font-weight: 700;
-  color: var(--accent);
+#ring {
+  display: block;
+  flex: 0 0 auto;
 }
 
-.outof {
-  color: var(--muted);
-  font-size: 20px;
+.ring-track {
+  stroke: var(--ring-track);
+}
+
+/* Default before a rating lands; the color classes below win once set. */
+#ring-fill {
+  stroke: var(--accent);
+  transition: stroke-dasharray 0.4s ease;
+}
+
+#ring-fill.ring-green {
+  stroke: var(--accent);
+}
+
+#ring-fill.ring-amber {
+  stroke: var(--amber);
+}
+
+#ring-fill.ring-red {
+  stroke: var(--red);
+}
+
+#rating-value {
+  fill: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.ring-outof {
+  fill: var(--muted);
 }
 
 .rating-label {
   margin: 0;
   flex: 1;
-  color: var(--muted);
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.result h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
+/* --- suggestions ------------------------------------------------------ */
+
+.suggestions-heading {
+  margin: 0 0 10px;
   color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-.result ul {
+.suggestions {
   margin: 0;
-  padding-left: 18px;
-  line-height: 1.6;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestions li {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* --- footer ------------------------------------------------------------ */
+
+.privacy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
 }
