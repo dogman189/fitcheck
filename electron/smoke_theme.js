@@ -95,6 +95,74 @@ const PAGE_SCRIPT = `
       "resolveTheme() says " + JSON.stringify(r) + ", system says " + JSON.stringify(system)
   );
 
+  // --- System-follow, deterministic on any machine ---------------------------
+  // Real matchMedia change events cannot be fired from a harness, so this
+  // section swaps window.matchMedia for a controllable stub, re-initializes,
+  // and fires synthetic changes. Pins Review Focus #5 in both branches:
+  // follow the system only while no override is stored.
+  const fakeMql = {
+    matches: false, // start out reporting "light"
+    _listeners: [],
+    addEventListener: function (type, fn) {
+      this._listeners.push(fn);
+    },
+    removeEventListener: function (type, fn) {
+      this._listeners = this._listeners.filter(function (f) {
+        return f !== fn;
+      });
+    },
+    fire: function () {
+      for (const fn of this._listeners.slice()) fn({ matches: this.matches });
+    },
+  };
+  const realMatchMedia = window.matchMedia;
+  window.matchMedia = function () {
+    return fakeMql;
+  };
+
+  // initTheme() must not stack follow-listeners: after two inits with the
+  // stub in place, exactly one listener is active.
+  window.fitcheckTheme.initTheme();
+  window.fitcheckTheme.initTheme();
+  push(
+    "initTheme does not stack listeners",
+    fakeMql._listeners.length === 1,
+    "active listeners on stub: " + fakeMql._listeners.length
+  );
+
+  // No override stored: a system change to dark is followed live.
+  fakeMql.matches = true;
+  fakeMql.fire();
+  push(
+    "follows system change to dark (no override)",
+    document.documentElement.dataset.theme === "dark",
+    "applied=" + document.documentElement.dataset.theme
+  );
+
+  // Override stored: a system change must not be followed.
+  localStorage.setItem("fitcheck-theme", "light");
+  window.fitcheckTheme.applyTheme(window.fitcheckTheme.resolveTheme());
+  fakeMql.fire();
+  push(
+    "stored override survives a system change",
+    document.documentElement.dataset.theme === "light",
+    "applied=" + document.documentElement.dataset.theme
+  );
+
+  // A garbage stored value falls back to the system appearance.
+  localStorage.setItem("fitcheck-theme", "garbage");
+  const g = window.fitcheckTheme.resolveTheme();
+  push(
+    "garbage override falls back to system",
+    g === (fakeMql.matches ? "dark" : "light"),
+    "resolveTheme()=" + JSON.stringify(g) + ", stub system=" + (fakeMql.matches ? "dark" : "light")
+  );
+
+  // Restore the real matchMedia and leave a clean state.
+  window.matchMedia = realMatchMedia;
+  localStorage.removeItem("fitcheck-theme");
+  window.fitcheckTheme.initTheme();
+
   // --- Rating ring rendering (renderer.js) ----------------------------------
   // The fill is proportional to the score (dasharray against the full
   // circumference of the r=38 ring) and color-coded: <=2 red, 3-5 amber,
@@ -140,20 +208,29 @@ const PAGE_SCRIPT = `
   }
 
   // --- Toggle wiring (renderer.js) -------------------------------------------
-  // Clicking the in-window switch must flip the applied theme and persist it
-  // (renderer.js wires the button to fitcheckTheme.toggleTheme()).
+  // Clicking the in-window switch must flip the theme and persist it.
+  // Pinned to a known state AND direction (light override -> dark): reading
+  // "prior" from whatever theme happens to be applied made this check fail
+  // on light-appearance machines (review finding). Deterministic by
+  // construction on any machine now.
   const toggleBtn = document.getElementById("theme-toggle");
   if (!toggleBtn) {
     push("theme toggle button exists", false, "#theme-toggle is missing");
   } else {
-    const prior = document.documentElement.dataset.theme;
+    localStorage.setItem("fitcheck-theme", "light");
+    window.fitcheckTheme.applyTheme("light");
     toggleBtn.click();
-    const now = document.documentElement.dataset.theme;
-    const stored = localStorage.getItem("fitcheck-theme");
-    const pass = now !== prior && stored === now;
-    push("toggle click flips theme and persists", pass, pass ? "" : "before=" + prior + " after=" + now + " stored=" + stored);
+    const flipped = document.documentElement.dataset.theme === "dark";
+    const stored = localStorage.getItem("fitcheck-theme") === "dark";
+    const pass = flipped && stored;
+    push(
+      "toggle click flips light -> dark and persists",
+      pass,
+      pass ? "" : "theme=" + document.documentElement.dataset.theme + ", stored=" + localStorage.getItem("fitcheck-theme")
+    );
     // Leave the page clean for any future check.
     localStorage.removeItem("fitcheck-theme");
+    window.fitcheckTheme.initTheme();
   }
 
   return out;

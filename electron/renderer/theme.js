@@ -20,7 +20,8 @@
 
   // Override first, system appearance otherwise.
   function resolveTheme() {
-    return stored() !== null ? stored() : systemTheme();
+    const v = stored();
+    return v !== null ? v : systemTheme();
   }
 
   function applyTheme(theme) {
@@ -37,14 +38,24 @@
     applyTheme(next);
   }
 
+  // Follow-listener bookkeeping, so initTheme() can safely run again (the
+  // smoke harness re-inits against a stubbed matchMedia) without stacking
+  // listeners on the previous MediaQueryList.
+  let followMq = null;
+  let followHandler = null;
+
   function initTheme() {
     applyTheme(resolveTheme());
     // Follow the system only while no manual override is stored — a flip is
     // a deliberate choice and must not be undone by a later system change.
-    const mq = matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", () => {
+    if (followMq && followHandler) {
+      followMq.removeEventListener("change", followHandler);
+    }
+    followMq = matchMedia("(prefers-color-scheme: dark)");
+    followHandler = () => {
       if (stored() === null) applyTheme(resolveTheme());
-    });
+    };
+    followMq.addEventListener("change", followHandler);
   }
 
   window.fitcheckTheme = { resolveTheme, applyTheme, toggleTheme, initTheme };
