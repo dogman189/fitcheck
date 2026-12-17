@@ -1,9 +1,12 @@
 """Fitcheck backend: POST /rate — worn outfit photo -> coordination rating + suggestions.
 
-Pipeline: decode -> garment regions -> embeddings -> pairwise compatibility
-scores -> aggregate to 0-1 -> map to 0-10 rating; photo features + pair
-scores -> issue detection -> template-bank suggestions. Everything runs
-locally/offline once the exported model is in place.
+Pipeline: decode -> garment bands (pose-located, with a border-bar-strip +
+color-jump fallback) -> color features on the bands -> deterministic cohesion
+score -> 0-10 rating; band features -> issue detection -> template-bank
+suggestions. Everything runs locally/offline: the pose asset is cached on
+first use, and the pairwise compatibility model is out of the runtime path
+(its scores on worn photos track background texture, not garments — see
+docs/superpowers/specs/2026-12-16-feature-based-rating-design.md).
 """
 
 import cv2
@@ -11,9 +14,9 @@ import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import model_loader, suggestions
-from fitcheck_ml import aggregate, features, perception, rating
-from fitcheck_ml.model import score_pair
+from backend import suggestions
+from fitcheck_ml import bands as bands_mod, cohesion, features, pose, rating
+
 
 class InvalidUploadError(Exception):
     """The uploaded bytes are not a decodable image."""
@@ -31,35 +34,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_model_cache: dict = {}
-
-
-def _get_model():
-    """Load (and cache per path) the exported model; 503 if missing/corrupt."""
-    path = model_loader.model_path()
-    if path not in _model_cache:
-        try:
-            loaded = model_loader.load_model(path)
-        except model_loader.ModelLoadError:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"model unavailable: the model at {path} could not be "
-                    "loaded — re-export from Colab and replace the file."
-                ),
-            )
-        if loaded is None:
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"model unavailable: no exported model at {path}. Train on "
-                    "Colab (training/fitcheck_train.ipynb) and place the model "
-                    "at that path."
-                ),
-            )
-        _model_cache[path] = loaded
-    return _model_cache[path]
-
 
 def _decode(image_bytes: bytes):
     """Decode upload bytes to an RGB ndarray, or None if not an image."""
@@ -71,22 +45,15 @@ def _decode(image_bytes: bytes):
 
 
 def run_pipeline(image_bytes: bytes) -> dict:
-    """Rate one outfit photo: perceive -> score pairs -> aggregate -> rating + tips."""
+    """Rate one outfit photo: bands -> features -> cohesion -> rating + tips."""
     rgb = _decode(image_bytes)
     if rgb is None:
         raise InvalidUploadError("upload is not a valid image")
 
-    model = _get_model()
-    embeddings = perception.embed_outfit(rgb)
-    pair_scores = [
-        score_pair(model, embeddings[i], embeddings[j])
-        for i in range(len(embeddings))
-        for j in range(i + 1, len(embeddings))
-    ]
-
-    score = aggregate.aggregate(pair_scores)
-    feats = features.extract_features(rgb)
-    issues = suggestions.detect_issues(feats)  # pair scores gone from this path in Task 7
+    garment_bands = bands_mod.garment_bands(rgb, pose_provider=pose.person_bands)
+    feats = features.outfit_features(garment_bands)
+    score = cohesion.score_cohesion(feats)
+    issues = suggestions.detect_issues(feats)
 
     return {
         "score": score,
@@ -99,8 +66,10 @@ def run_pipeline(image_bytes: bytes) -> dict:
 async def rate(image: UploadFile = File(...)):
     """Accept a multipart image upload; return score/rating/suggestions.
 
-    Invalid or corrupt uploads -> 400 (Review Focus #1);
-    missing or unreadable exported model -> 503 (Review Focus #3).
+    Invalid or corrupt uploads -> 400 (Review Focus #1). No model file is
+    required: the rating path is deterministic color analysis on garment
+    bands, with a pose-asset cache that degrades to the band fallback
+    offline.
     """
     data = await image.read()
     if not data:
