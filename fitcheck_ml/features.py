@@ -32,7 +32,9 @@ def _distinct_color_count(counts: np.ndarray) -> int:
         # No bin carries enough pixel mass (complex scene or heavy noise):
         # falling back to "one color" here silently disables the color_clash
         # gate on exactly the photos it exists for. Rescue by merging the top
-        # 8 occupied bins instead — still perceptually distinct, never 1.
+        # 8 occupied bins instead — bounded work, and distinct colors stay
+        # distinct unless noise chain-merges them (heavy noise around a
+        # single color can still collapse to 1; that is the honest answer).
         occupied = np.flatnonzero(counts > 0)
         sig = occupied[np.argsort(-counts[occupied])[:8]]
     # RGB center of each significant bin (same decode used for palette below).
@@ -49,8 +51,8 @@ def _distinct_color_count(counts: np.ndarray) -> int:
             x = parent[x]
         return x
 
-    # Each significant bin holds >= 1% of pixels, so n <= 100 and this pairwise
-    # pass stays small and cheap.
+    # Significant bins hold >= 1% of pixels on the normal path (n <= 100);
+    # the rescue path caps n at 8. Either way this pairwise pass stays small.
     dist = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
     for i in range(n):
         for j in range(i + 1, n):
@@ -128,7 +130,7 @@ def extract_features(image: np.ndarray) -> dict:
     return _pixel_stats(_as_rgb(image).reshape(-1, 3))
 
 
-def outfit_features(bands: list) -> dict:
+def outfit_features(bands: list[np.ndarray]) -> dict:
     """Same keys as extract_features, computed over the pixels of all bands.
 
     Garment bands (not the whole photo) keep background texture out of the

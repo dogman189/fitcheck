@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 from fitcheck_ml.cohesion import score_cohesion
 
 

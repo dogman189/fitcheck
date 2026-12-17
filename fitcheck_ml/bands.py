@@ -48,8 +48,12 @@ def _line_is_bar(line: np.ndarray) -> bool:
 
 
 def _is_uniform(image: np.ndarray) -> bool:
-    """True when every pixel is the same color — nothing to strip."""
-    return np.unique(image.reshape(-1, 3), axis=0).shape[0] == 1
+    """True when every pixel is the same color — nothing to strip.
+
+    Equality against the first pixel is O(N); np.unique(axis=0) sorts rows
+    (O(N log N)) and ran on every fallback-path call — review M3.
+    """
+    return bool(np.all(image == image.reshape(-1, 3)[0]))
 
 
 def _peel_lines(arr: np.ndarray, axis: int, from_end: bool) -> np.ndarray:
