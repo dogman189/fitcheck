@@ -1,3 +1,4 @@
+import urllib.request
 from types import SimpleNamespace
 
 import numpy as np
@@ -77,3 +78,96 @@ def test_landmarker_uses_lenient_detection_confidence():
     opts = pose._build_options("fake.task")
     assert opts.min_pose_detection_confidence == 0.25
     assert opts.min_pose_presence_confidence == 0.25
+
+
+class _FakeResp:
+    """urlopen context manager over a fixed payload.
+
+    read() returns the payload once, then b"" — copyfileobj loops until EOF,
+    so a fake that never signals EOF hangs the test forever.
+    """
+
+    def __init__(self, payload):
+        self._payload = payload
+        self._sent = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, size=-1):
+        if self._sent:
+            return b""
+        self._sent = True
+        return self._payload
+
+
+def test_download_is_bounded_and_atomic(monkeypatch, tmp_path):
+    # a stalled connection must not pin the first /rate forever (timeout),
+    # and bytes must land at the final path only whole (no .part left).
+    seen = {}
+
+    def fake_urlopen(url, timeout=None):
+        seen["timeout"] = timeout
+        return _FakeResp(b"pose-asset-bytes")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    p = tmp_path / "asset.task"
+    pose._download(pose.POSE_URL, str(p))
+    assert p.read_bytes() == b"pose-asset-bytes"
+    assert seen["timeout"] == pose._DOWNLOAD_TIMEOUT
+    assert not (tmp_path / "asset.task.part").exists()
+
+
+def test_interrupted_download_leaves_no_truncated_asset(monkeypatch, tmp_path):
+    # an interrupted download must never leave a truncated file at the final
+    # path: os.path.exists would call it "cached" forever and silently kill
+    # the pose path (review I2).
+    class Stalled:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, size=-1):
+            raise OSError("stalled mid-stream")
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=None: Stalled())
+    p = tmp_path / "asset.task"
+    with pytest.raises(OSError):
+        pose._download(pose.POSE_URL, str(p))
+    assert not p.exists()
+    assert not (tmp_path / "asset.task.part").exists()
+
+
+def test_ensure_asset_cached_skips_network(monkeypatch, tmp_path):
+    p = tmp_path / "asset.task"
+    p.write_bytes(b"cached")
+
+    def boom(url, timeout=None):
+        raise AssertionError("cached asset must not trigger a download")
+
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    assert pose._ensure_asset(str(p)) == str(p)
+
+
+def test_ensure_asset_download_failure_raises_asset_error(monkeypatch, tmp_path):
+    def offline(*args, **kwargs):
+        raise OSError("offline")
+
+    # patch both fetch seams so the test is offline-safe against either
+    # implementation (urlopen after the atomicity fix, urlretrieve before)
+    monkeypatch.setattr(urllib.request, "urlopen", offline)
+    monkeypatch.setattr(urllib.request, "urlretrieve", offline)
+    with pytest.raises(PoseAssetError):
+        pose._ensure_asset(str(tmp_path / "models" / "asset.task"))
+
+
+def test_ensure_asset_bare_relative_path(monkeypatch):
+    # a bare filename ("asset.task") has no dirname: makedirs("") must not
+    # crash the download path (review set-aside #7, hardened).
+    monkeypatch.setattr(pose, "_download", lambda url, path: None)
+    assert pose._ensure_asset("rel.task") == "rel.task"

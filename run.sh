@@ -20,12 +20,18 @@ if [ ! -d electron/node_modules ]; then
   (cd electron && npm install)
 fi
 
-# Fail fast with a clear message if backend dependencies are broken.
-# (tensorflow is training-only now; rating needs fastapi/uvicorn/cv2/mediapipe.)
-if ! .venv/bin/python -c "import fastapi, uvicorn, cv2, mediapipe" 2>/dev/null; then
+# Fail fast only on deps rating cannot do without. mediapipe is optional at
+# runtime (person_bands falls back to color segmentation when absent), and
+# tensorflow is training-only — neither may block the launch.
+if ! .venv/bin/python -c "import fastapi, uvicorn, cv2, numpy" 2>/dev/null; then
   echo "error: backend dependencies incomplete. Run:" >&2
   echo "  .venv/bin/pip install -r requirements.txt" >&2
   exit 1
+fi
+if ! .venv/bin/python -c "import mediapipe" 2>/dev/null; then
+  echo "note: mediapipe not installed — pose-located garment bands are off;" >&2
+  echo "      rating falls back to border-strip + color segmentation." >&2
+  echo "      (pip install mediapipe to enable the pose path.)" >&2
 fi
 
 cd electron

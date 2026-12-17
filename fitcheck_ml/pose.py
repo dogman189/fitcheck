@@ -10,6 +10,7 @@ degrades to None and bands.garment_bands falls back to border-bar stripping
 """
 
 import os
+import shutil
 import urllib.request
 
 import numpy as np
@@ -41,14 +42,35 @@ def pose_asset_path() -> str:
     return os.environ.get("FITCHECK_POSE_PATH", _DEFAULT_ASSET)
 
 
+_DOWNLOAD_TIMEOUT = 30.0  # a stalled connection must not pin the first /rate forever
+
+def _download(url: str, path: str) -> None:
+    """Fetch `url` into `path` atomically, bounded by a timeout.
+
+    Bytes land in `path + '.part'` and are renamed only when complete: an
+    interrupted download must never leave a truncated file at the final path
+    (os.path.exists would call it "cached" forever, silently killing the
+    pose path — review I2).
+    """
+    part = path + ".part"
+    try:
+        with urllib.request.urlopen(url, timeout=_DOWNLOAD_TIMEOUT) as resp, open(part, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        os.replace(part, path)
+    except Exception:
+        if os.path.exists(part):
+            os.unlink(part)
+        raise
+
+
 def _ensure_asset(path: str) -> str:
     """Return the asset path, downloading it once if missing."""
     if os.path.exists(path):
         return path
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     try:
-        urllib.request.urlretrieve(POSE_URL, path)
-    except Exception as exc:  # offline, DNS, 404 — all degrade the same way
+        _download(POSE_URL, path)
+    except Exception as exc:  # offline, DNS, 404, timeout — all degrade the same way
         raise PoseAssetError(f"pose asset unavailable: {exc}") from exc
     return path
 
