@@ -7,3 +7,7 @@ models/
 cache/
 .superpowers/
 .DS_Store
+
+# Local artifacts that live in the checkout but are not source.
+fitcheck_ml.zip
+images/
