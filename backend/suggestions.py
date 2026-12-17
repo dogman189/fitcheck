@@ -5,11 +5,13 @@ scores; suggest turns flags into 2-3 concrete tips. Core rating stays local
 and offline; an LLM for wording polish is optional and never a dependency.
 """
 
+from fitcheck_ml.cohesion import _SAT_MIN, _circular_hue_distance, _hue_deg, _sat
+
 ISSUES = ("color_clash", "low_contrast", "too_many_colors")
 
 _MAX_COLORS = 5          # color_count above this -> too_many_colors
 _MIN_CONTRAST = 0.3      # contrast below this -> low_contrast
-_CLASH_MEAN_SCORE = 0.5  # mean pair score below this (with >=2 colors) -> color_clash
+_CLASH_HUE = 100.0       # saturated palette colors this far apart (deg) -> color_clash
 
 _TEMPLATES = {
     "color_clash": (
@@ -31,17 +33,28 @@ _GENERIC_TIP = (
 )
 
 
-def detect_issues(features: dict, pair_scores: list) -> list:
-    """Return flagged issues from the fixed set, in canonical order."""
+def detect_issues(features: dict) -> list:
+    """Return flagged issues from the fixed set, in canonical order.
+
+    color_clash is a color-theory rule, not a model verdict: two saturated
+    palette colors more than _CLASH_HUE degrees apart on the hue wheel. (The
+    old mean-pair-score gate was unstable on worn photos — the model's scores
+    there track background texture, not garments — so it is gone.)
+    """
     issues = []
     if features.get("color_count", 0) > _MAX_COLORS:
         issues.append("too_many_colors")
     if features.get("contrast", 1.0) < _MIN_CONTRAST:
         issues.append("low_contrast")
-    if pair_scores and features.get("color_count", 0) >= 2:
-        mean = sum(pair_scores) / len(pair_scores)
-        if mean < _CLASH_MEAN_SCORE:
-            issues.append("color_clash")
+    saturated = [_hue_deg(rgb) for rgb in features.get("palette") or []
+                 if _sat(rgb) >= _SAT_MIN]
+    clash = any(
+        _circular_hue_distance(saturated[i], saturated[j]) > _CLASH_HUE
+        for i in range(len(saturated))
+        for j in range(i + 1, len(saturated))
+    )
+    if clash:
+        issues.append("color_clash")
     return [i for i in ISSUES if i in issues]
 
 

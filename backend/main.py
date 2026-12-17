@@ -86,7 +86,7 @@ def run_pipeline(image_bytes: bytes) -> dict:
 
     score = aggregate.aggregate(pair_scores)
     feats = features.extract_features(rgb)
-    issues = suggestions.detect_issues(feats, pair_scores)
+    issues = suggestions.detect_issues(feats)  # pair scores gone from this path in Task 7
 
     return {
         "score": score,
