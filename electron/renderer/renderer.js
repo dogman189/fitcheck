@@ -89,19 +89,29 @@ async function rateFile(file) {
 pickBtn.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => rateFile(fileInput.files[0]));
 
-for (const evt of ["dragover", "dragenter"]) {
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.add("hover");
-  });
-}
-for (const evt of ["dragleave", "drop"]) {
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.remove("hover");
-  });
-}
-dropzone.addEventListener("drop", (e) => {
+// Drag & drop: claim every drag at the document level. Without preventDefault()
+// on dragover/drop for the whole document, Chromium keeps its default "open
+// the dropped file" handling — the window navigates to the photo and the app
+// UI disappears. Any file dropped anywhere in the window is routed to the
+// rating pipeline; the dropzone is just where the highlight lives.
+document.addEventListener("dragover", (e) => {
+  e.preventDefault();
+});
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("hover");
   const file = e.dataTransfer && e.dataTransfer.files[0];
   if (file) rateFile(file);
+});
+
+// Highlight only while the drag is over the dropzone. dragleave also fires
+// when the pointer moves onto the zone's own children (label, button,
+// preview), so keep the highlight unless the drag truly left the zone.
+dropzone.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dropzone.classList.add("hover");
+});
+dropzone.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget && dropzone.contains(e.relatedTarget)) return;
+  dropzone.classList.remove("hover");
 });
