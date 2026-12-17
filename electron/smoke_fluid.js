@@ -212,9 +212,15 @@ app.whenReady().then(async () => {
   }
 
   // The floor lives in main.js (this harness builds its own window, so it
-  // cannot exercise the floor). Pin the options by source check.
+  // cannot exercise the floor). Pin the options by source check: scoped to
+  // the BrowserWindow options (not comments or other objects), and the
+  // (?!\d) rejects 5600/56000-style drift this check exists to catch.
   const src = fs.readFileSync(MAIN_JS, "utf8");
-  const floorOk = /minWidth:\s*560/.test(src) && /minHeight:\s*440/.test(src);
+  const winOptions = src.match(/new BrowserWindow\(\{([\s\S]*?)\}\s*\)/);
+  const floorOk =
+    !!winOptions &&
+    /minWidth:\s*560(?!\d)/.test(winOptions[1]) &&
+    /minHeight:\s*440(?!\d)/.test(winOptions[1]);
   report(
     "main.js pins a minimum window size",
     floorOk,
