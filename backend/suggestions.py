@@ -1,16 +1,18 @@
 """Issue detection and the suggestion template bank (deterministic, no LLM).
 
-detect_issues flags problems from photo features + pairwise compatibility
-scores; suggest turns flags into 2-3 concrete tips. Core rating stays local
-and offline; an LLM for wording polish is optional and never a dependency.
+detect_issues flags problems from photo color features; suggest turns flags
+into 2-3 concrete tips. Core rating stays local and offline; an LLM for
+wording polish is optional and never a dependency.
 """
 
-from fitcheck_ml.cohesion import _SAT_MIN, _circular_hue_distance, _hue_deg, _sat
+from fitcheck_ml.cohesion import _is_vivid, _circular_hue_distance, _hue_deg
 
 ISSUES = ("color_clash", "low_contrast", "too_many_colors")
 
 _MAX_COLORS = 5          # color_count above this -> too_many_colors
-_MIN_CONTRAST = 0.3      # contrast below this -> low_contrast
+# Dark cohesive outfits are legitimately low-contrast (gate photo images(3):
+# 0.28 grayscale std with a muted mono palette); 0.3 flagged them falsely.
+_MIN_CONTRAST = 0.25     # contrast below this -> low_contrast
 _CLASH_HUE = 100.0       # saturated palette colors this far apart (deg) -> color_clash
 
 _TEMPLATES = {
@@ -47,7 +49,7 @@ def detect_issues(features: dict) -> list:
     if features.get("contrast", 1.0) < _MIN_CONTRAST:
         issues.append("low_contrast")
     saturated = [_hue_deg(rgb) for rgb in features.get("palette") or []
-                 if _sat(rgb) >= _SAT_MIN]
+                 if _is_vivid(rgb)]
     clash = any(
         _circular_hue_distance(saturated[i], saturated[j]) > _CLASH_HUE
         for i in range(len(saturated))

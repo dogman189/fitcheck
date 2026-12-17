@@ -25,6 +25,12 @@ _DEFAULT_ASSET = os.path.join(_REPO_ROOT, "models", "pose_landmarker_lite.task")
 # asset itself is cached on disk; this avoids re-creating it per request).
 _LANDMARKER = None
 
+# mediapipe defaults both pose confidences to 0.5, which flips borderline
+# detections under small framing changes: on the six-photo gate, +-3% crops
+# left 4/6 undetected at 0.5 (bimodal ratings), while 0.25 detects every one.
+# Degenerate/implausible geometry is still rejected by bands_from_landmarks.
+_MIN_CONF = 0.25
+
 
 class PoseAssetError(Exception):
     """The pose model asset is missing and could not be fetched."""
@@ -47,6 +53,19 @@ def _ensure_asset(path: str) -> str:
     return path
 
 
+def _build_options(asset: str):
+    """PoseLandmarkerOptions for `asset` (testable seam: no model load)."""
+    from mediapipe.tasks.python import vision
+    from mediapipe.tasks.python.core import base_options
+
+    return vision.PoseLandmarkerOptions(
+        base_options=base_options.BaseOptions(model_asset_path=asset),
+        num_poses=1,
+        min_pose_detection_confidence=_MIN_CONF,
+        min_pose_presence_confidence=_MIN_CONF,
+    )
+
+
 def _get_landmarker():
     """Create (and cache) the mediapipe PoseLandmarker; raise on any failure.
 
@@ -56,16 +75,9 @@ def _get_landmarker():
     global _LANDMARKER
     if _LANDMARKER is None:
         asset = _ensure_asset(pose_asset_path())
-        import mediapipe as mp
         from mediapipe.tasks.python import vision
-        from mediapipe.tasks.python.core import base_options
 
-        _LANDMARKER = vision.PoseLandmarker.create_from_options(
-            vision.PoseLandmarkerOptions(
-                base_options=base_options.BaseOptions(model_asset_path=asset),
-                num_poses=1,
-            )
-        )
+        _LANDMARKER = vision.PoseLandmarker.create_from_options(_build_options(asset))
     return _LANDMARKER
 
 

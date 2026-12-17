@@ -13,6 +13,10 @@ import cv2
 import numpy as np
 
 _SAT_MIN = 0.35          # HSV saturation (0-1) at/above which a color counts as saturated
+_VAL_MIN = 0.40          # HSV value floor: dark colors are earth tones, not vivid ones.
+                         # Saturation is a ratio (max-min)/max, so RGB(16,48,48)
+                         # reports 0.67 while looking muted — the floor keeps dark
+                         # colors out of the saturated set (six-photo gate lesson).
 _HUE_FREE = 60.0         # pairwise hue distance (deg) within which colors harmonize
 _HUE_SPAN = 90.0         # excess degrees over _HUE_FREE that maps harmony 1.0 -> 0.0
 _COUNT_FREE = 3          # distinct colors at/below this count are free
@@ -39,6 +43,15 @@ def _sat(rgb) -> float:
     return _hsv(rgb)[1]
 
 
+def _is_vivid(rgb) -> bool:
+    """True when a palette color counts as a saturated color for clash/harmony.
+
+    Saturated AND not dark: both gates are needed, since HSV saturation alone
+    flags dark muted colors (see _VAL_MIN).
+    """
+    return _sat(rgb) >= _SAT_MIN and max(rgb) / 255.0 >= _VAL_MIN
+
+
 def _circular_hue_distance(h1: float, h2: float) -> float:
     """Shortest arc between two hues on the wheel, in degrees [0, 180]."""
     d = abs(h1 - h2)
@@ -48,7 +61,7 @@ def _circular_hue_distance(h1: float, h2: float) -> float:
 def _hue_harmony(palette: list) -> float:
     """1.0 when at most one saturated color; else falls to 0.0 as the worst
     pairwise hue distance runs _HUE_SPAN degrees past _HUE_FREE."""
-    saturated = [_hue_deg(rgb) for rgb in palette if _sat(rgb) >= _SAT_MIN]
+    saturated = [_hue_deg(rgb) for rgb in palette if _is_vivid(rgb)]
     if len(saturated) < 2:
         return 1.0
     worst = max(

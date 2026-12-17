@@ -16,6 +16,16 @@ def test_analogous_palette_does_not_clash():
              "palette": [(255,0,0),(255,128,0),(230,180,90),(235,230,220)]}
     assert detect_issues(feats) == []
 
+
+def test_dark_muted_palette_flags_nothing():
+    # images(3): dark teal + muted khaki are earth tones, not a clash, and a
+    # dark cohesive outfit is legitimately low-contrast (0.28 > 0.25 floor).
+    # Raw HSV saturation overvalues dark colors; vividness needs a value floor.
+    feats = {"brightness": 89.0, "saturation": 0.28, "contrast": 0.28,
+             "color_count": 2,
+             "palette": [(80,80,80),(80,80,48),(112,112,112),(48,48,48),(16,48,48)]}
+    assert detect_issues(feats) == []
+
 def test_suggest_returns_2_to_3_nonempty():
     out = suggest(["color_clash", "low_contrast"])
     assert 2 <= len(out) <= 3 and all(s.strip() for s in out)

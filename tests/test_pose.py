@@ -66,3 +66,14 @@ def test_pose_asset_path_env_override(monkeypatch, tmp_path):
     p = tmp_path / "pose.task"
     monkeypatch.setenv("FITCHECK_POSE_PATH", str(p))
     assert pose_asset_path() == str(p)
+
+
+def test_landmarker_uses_lenient_detection_confidence():
+    # mediapipe's 0.5 default flips borderline detections under +-3% crop
+    # jitter (measured on the six-photo gate: 4/6 jittered crops undetected,
+    # bimodal ratings 2 vs 10); 0.25 detects every gate crop. Degenerate
+    # geometry is still rejected downstream by bands_from_landmarks.
+    # Options construction is offline: no model load, no network.
+    opts = pose._build_options("fake.task")
+    assert opts.min_pose_detection_confidence == 0.25
+    assert opts.min_pose_presence_confidence == 0.25

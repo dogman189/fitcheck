@@ -43,3 +43,11 @@ def test_empty_palette_treats_as_harmonious():
 def test_deterministic():
     f = _feats([(255, 0, 0), (0, 255, 0), (210, 200, 185)], 4)
     assert score_cohesion(f) == score_cohesion(f)
+
+
+def test_dark_muted_colors_stay_harmonious():
+    # images(3) lesson: dark teal (16,48,48) reports HSV saturation 0.67 but
+    # looks muted — saturation is a ratio, dark colors inflate it. With the
+    # value floor these earth tones leave the saturated set -> harmony 1.0.
+    palette = [(80, 80, 80), (80, 80, 48), (112, 112, 112), (48, 48, 48), (16, 48, 48)]
+    assert score_cohesion(_feats(palette, 2, contrast=0.28)) >= 0.9
