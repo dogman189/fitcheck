@@ -100,3 +100,34 @@ def test_outfit_features_grayscale_band_unchanged():
     gray = np.zeros((100, 100), dtype=np.uint8)
     gray[:, :] = 90
     assert outfit_features([gray]) == extract_features(gray)
+
+
+def test_lighting_shading_of_one_color_counts_once():
+    rng = np.random.default_rng(11)
+    img = np.tile(np.array((210, 200, 185), dtype=np.float32), (200, 160, 1))
+    img += rng.normal(0.0, 8.0, img.shape)
+    img = np.clip(img, 0, 255).astype(np.uint8)
+    f = extract_features(img)
+    assert f["color_count"] == 1
+    assert len(f["palette"]) == 1
+
+
+def test_skin_folds_into_the_neutral_family():
+    # white tank + skin arm + light denim: skin is body, not an outfit color,
+    # so it folds into the neutral family instead of counting as a fourth color
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    img[0:80] = (245, 245, 245)
+    img[80:160] = (235, 205, 205)
+    img[160:240] = (150, 170, 210)
+    assert extract_features(img)["color_count"] == 2
+
+
+def test_washed_denim_scene_stays_honest():
+    # the images(2) shape: white tank, skin arm, washed light denim, dark shoes
+    # must read as three colors, not four-plus (the too_many_colors false flag)
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    img[0:60] = (240, 240, 240)
+    img[60:120] = (235, 205, 205)
+    img[120:200] = (160, 180, 215)
+    img[200:240] = (50, 50, 55)
+    assert extract_features(img)["color_count"] == 3

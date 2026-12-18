@@ -10,39 +10,29 @@ import numpy as np
 _BIN = 32  # quantization bin size for palette / color counting
 _MAX_PALETTE = 5
 _MIN_BIN_FRAC = 0.01  # bins holding < this fraction of pixels are noise, not colors
-_MERGE_DIST = 40.0    # bin RGB centers within this distance are the same color
+_MERGE_DIST = 40.0    # rescue path: bin RGB centers within this distance are the same color
+_NEUTRAL_S = 0.12     # saturation below which a color reads as neutral (white/black/grey)
+_NEUTRAL_V = 0.12     # value below which a color reads as neutral
+_MERGE_HUE = 25.0     # hue distance (degrees) within which two colors are one family
+_MERGE_S = 0.15       # saturation difference tolerated inside one family
+_MERGE_V = 0.30       # value difference tolerated inside one family (lighting shading)
 
 
-def _distinct_color_count(counts: np.ndarray) -> int:
-    """Count perceptually distinct colors that carry meaningful pixel mass.
-
-    Raw occupied-bin counts overcount: photo noise (JPEG artifacts, lighting,
-    fabric texture) splits one muted color across many adjacent quantization
-    bins, so a cohesive muted colorway can report dozens of "colors". Instead we
-    (1) drop bins holding < _MIN_BIN_FRAC of the image — noise, not a color —
-    and (2) merge the survivors whose RGB centers lie within _MERGE_DIST of each
-    other, so a single color spread over neighboring bins counts once. Union-find
-    gives the transitive closure of "same color".
-    """
-    total = int(counts.sum())
-    if total == 0:
-        return 0
-    sig = np.flatnonzero(counts >= _MIN_BIN_FRAC * total)
-    if sig.size == 0 and total > 0:
-        # No bin carries enough pixel mass (complex scene or heavy noise):
-        # falling back to "one color" here silently disables the color_clash
-        # gate on exactly the photos it exists for. Rescue by merging the top
-        # 8 occupied bins instead — bounded work, and distinct colors stay
-        # distinct unless noise chain-merges them (heavy noise around a
-        # single color can still collapse to 1; that is the honest answer).
-        occupied = np.flatnonzero(counts > 0)
-        sig = occupied[np.argsort(-counts[occupied])[:8]]
-    # RGB center of each significant bin (same decode used for palette below).
+def _bin_centers(sig: np.ndarray) -> np.ndarray:
+    """RGB center of each packed quantization bin, uint8 (n, 3)."""
     r = ((sig >> 10) & 31) * _BIN + _BIN // 2
     g = ((sig >> 5) & 31) * _BIN + _BIN // 2
     b = (sig & 31) * _BIN + _BIN // 2
-    pts = np.stack((r, g, b), axis=1).astype(np.float64)
-    n = pts.shape[0]
+    return np.stack((r, g, b), axis=1).astype(np.uint8)
+
+
+def _union_groups(n: int, same) -> list[list[int]]:
+    """Transitive closure of same(i, j) over range(n), as member-index lists.
+
+    Union-find with path halving. n is the number of significant bins on the
+    normal path (<= ~100) or 8 on the rescue path, so the pairwise pass stays
+    small either way.
+    """
     parent = list(range(n))
 
     def find(x):
@@ -51,16 +41,91 @@ def _distinct_color_count(counts: np.ndarray) -> int:
             x = parent[x]
         return x
 
-    # Significant bins hold >= 1% of pixels on the normal path (n <= 100);
-    # the rescue path caps n at 8. Either way this pairwise pass stays small.
-    dist = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
     for i in range(n):
         for j in range(i + 1, n):
-            if dist[i, j] < _MERGE_DIST:
+            if same(i, j):
                 ra, rb = find(i), find(j)
                 if ra != rb:
                     parent[ra] = rb
-    return len({find(i) for i in range(n)})
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def _family_summary(groups: list[list[int]], pts: np.ndarray,
+                    sig: np.ndarray, counts: np.ndarray) -> list[tuple[int, tuple[int, int, int]]]:
+    """(mass, representative RGB) per group.
+
+    Representative = mass-weighted mean of the member bin centers, rounded to
+    int — the color a viewer would name for the family, not one bin's center.
+    """
+    out = []
+    for members in groups:
+        mass = int(counts[sig[members]].sum())
+        w = counts[sig[members]].astype(np.float64)
+        rep = np.round((pts[members].astype(np.float64) * w[:, None]).sum(axis=0) / mass).astype(int)
+        out.append((mass, (int(rep[0]), int(rep[1]), int(rep[2]))))
+    return out
+
+
+def _hsv_families(sig: np.ndarray, counts: np.ndarray) -> list[tuple[int, tuple[int, int, int]]]:
+    """Merge significant bins into color families.
+
+    Two bins share a family when their RGB centers lie within _MERGE_DIST
+    (the chain rule the pre-family pipeline used: adjacent bins of one shaded
+    color are near-neighbors no matter what hue says — 32-wide bin centers
+    scatter up to 300 degrees of hue for a single garment color), when both
+    read as neutrals at nearby value, or when hue is within _MERGE_HUE degrees
+    and saturation/value within _MERGE_S/_MERGE_V — the last rule is what
+    folds a skin-toned bin into a white tank (RGB 45 apart, hue identical).
+    Hue distance is circular (reds meet across the 0/360 seam).
+    """
+    pts = _bin_centers(sig)
+    hsv = cv2.cvtColor(pts.reshape(1, -1, 3), cv2.COLOR_RGB2HSV)[0].astype(np.float64)
+    h, s, v = hsv[:, 0], hsv[:, 1] / 255.0, hsv[:, 2] / 255.0
+    neutral = (s < _NEUTRAL_S) & (v < _NEUTRAL_V)
+    dist = np.linalg.norm(pts[:, None, :].astype(np.float64) - pts[None, :, :], axis=2)
+
+    def same(i, j):
+        if dist[i, j] < _MERGE_DIST:
+            return True
+        dh = abs(h[i] - h[j])
+        dh = min(dh, 180 - dh) * 2.0  # OpenCV hue units are half-degrees
+        if neutral[i] and neutral[j]:
+            return abs(v[i] - v[j]) <= _NEUTRAL_V
+        return (dh <= _MERGE_HUE and abs(s[i] - s[j]) <= _MERGE_S
+                and abs(v[i] - v[j]) <= _MERGE_V)
+
+    return _family_summary(_union_groups(pts.shape[0], same), pts, sig, counts)
+
+
+def _rgb_groups(sig: np.ndarray, counts: np.ndarray) -> list[list[int]]:
+    """Rescue-path merge, unchanged: bins whose RGB centers lie within
+    _MERGE_DIST are the same color."""
+    pts = _bin_centers(sig)
+    dist = np.linalg.norm(pts[:, None, :].astype(np.float64) - pts[None, :, :], axis=2)
+    return _union_groups(pts.shape[0], lambda i, j: dist[i, j] < _MERGE_DIST)
+
+
+def _raw_palette(counts: np.ndarray) -> list[tuple[int, int, int]]:
+    """Rescue-path palette, unchanged: the most-occupied bins' centers."""
+    order = np.argsort(-counts, kind="stable")
+    palette = []
+    for idx in order:
+        if counts[idx] == 0:
+            break
+        if len(palette) >= _MAX_PALETTE:
+            break
+        b = int(idx)
+        palette.append(
+            (
+                (b >> 10) * _BIN + _BIN // 2,
+                ((b >> 5) & 31) * _BIN + _BIN // 2,
+                (b & 31) * _BIN + _BIN // 2,
+            )
+        )
+    return palette
 
 
 def _as_rgb(image: np.ndarray) -> np.ndarray:
@@ -90,23 +155,28 @@ def _pixel_stats(pixels: np.ndarray) -> dict:
         | quant[:, 2].astype(np.int32)
     )
     counts = np.bincount(packed.ravel())
-    color_count = _distinct_color_count(counts)
+    total = int(counts.sum())
 
-    order = np.argsort(-counts, kind="stable")  # most common bin first
-    palette = []
-    for idx in order:
-        if counts[idx] == 0:
-            break
-        if len(palette) >= _MAX_PALETTE:
-            break
-        b = int(idx)
-        palette.append(
-            (
-                (b >> 10) * _BIN + _BIN // 2,
-                ((b >> 5) & 31) * _BIN + _BIN // 2,
-                (b & 31) * _BIN + _BIN // 2,
-            )
-        )
+    if total == 0:
+        color_count, palette = 0, []
+    else:
+        sig = np.flatnonzero(counts >= _MIN_BIN_FRAC * total)
+        if sig.size == 0:
+            # No bin carries enough pixel mass (complex scene or heavy noise):
+            # falling back to "one color" here silently disables the color_clash
+            # gate on exactly the photos it exists for. Rescue by merging the top
+            # 8 occupied bins instead — bounded work, and distinct colors stay
+            # distinct unless noise chain-merges them (heavy noise around a
+            # single color can still collapse to 1; that is the honest answer).
+            occupied = np.flatnonzero(counts > 0)
+            sig = occupied[np.argsort(-counts[occupied])[:8]]
+            color_count = len(_rgb_groups(sig, counts))
+            palette = _raw_palette(counts)
+        else:
+            families = _hsv_families(sig, counts)
+            color_count = sum(1 for mass, _ in families if mass >= _MIN_BIN_FRAC * total)
+            families.sort(key=lambda f: -f[0])  # most-mass family first
+            palette = [rep for _, rep in families[:_MAX_PALETTE]]
 
     return {
         "brightness": brightness,
