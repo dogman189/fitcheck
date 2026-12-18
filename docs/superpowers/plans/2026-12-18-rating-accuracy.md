@@ -494,3 +494,21 @@ images/woman-in-uncoordinated-clothing-holding-a-baguette-behind-her-back-liguei
 Spec criteria check: images (1) >=7 OK (10) — print dampening NOT needed, no print-recognition code added; images (2) >=8 no too_many_colors OK (10); images (3) >=7 "Looks cohesive!" OK (10, 0.981 — 0.001 drift from before, rating and suggestion unchanged) and masked palette shows garment colors, not wall greys: pooled palette [(59,64,67), (195,208,208)] = jacket/jeans dark grey-blue family + white-tee light grey; band-level evidence (ledger ruling): taupe jacket (92,83,72), dark-blue jeans (49,63,72), wall excluded by mask overlay; images (4) 5-7 OK (5) with color_clash (yellow/gold accessory vs blue shirt+navy) and no too_many_colors — white tee highlight folds into the light-blue shirt family, tie base folds into the suspenders family, navy stays separate (count 5 -> 3); baguette <=4 with flag OK (4, color_clash; warm trio skin/orange/yellow stays three families — clause hue floor and value cap block the collapse); identical ratings under crop jitter: Task 7 (0 flips on all 11 photos).
 
 Extra calibration photos (evidence pool, outside gate criteria): all five rate 10 / 1.000 "Looks cohesive!" (extra-01 street arcades, extra-02 stairs, extra-03 rainy day, extra-04 graphic tee, extra-05 colorful). Deferred observation for review: extra-05's masked garment bands are dark-maroon dominated, so the highlight clause folds its palette 2 -> 1; harmless at rating 10 but noted as the one photo where the clauses merge more aggressively than intended.
+
+### Crop-jitter stability (Task 7: ±3% crop per draw, 5 draws per photo, JPEG re-encode, seed 0)
+
+```
+images/extra-01-street-arcades.jpg: base=10 flips=0
+images/extra-02-street-stairs.jpg: base=10 flips=0
+images/extra-03-rainy-day.jpg: base=10 flips=0
+images/extra-04-graphic-tee.jpg: base=10 flips=0
+images/extra-05-colorful.jpg: base=10 flips=0
+images/images (1).jpeg: base=10 flips=0
+images/images (2).jpeg: base=10 flips=0
+images/images (3).jpeg: base=10 flips=0
+images/images (4).jpeg: base=5 flips=0
+images/images.jpeg: base=10 flips=0
+images/woman-in-uncoordinated-clothing-holding-a-baguette-behind-her-back-ligueil-indre-et-loire-37-france-3FDMPWG.jpg: base=4 flips=0
+```
+
+Criterion "identical ratings under crop jitter": MET — 0 flips on all six gate photos (and all five extras). No constant nudge was needed. images (4) rated 5 on the base photo and on all five crops; the accessory clause's tightest margin (0.009 saturation on the tie↔yellow primary bin pair) never flipped a rating under any crop.
