@@ -15,6 +15,8 @@ import urllib.request
 
 import numpy as np
 
+from . import mask
+
 POSE_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
     "pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
@@ -103,8 +105,8 @@ def _get_landmarker():
     return _LANDMARKER
 
 
-def bands_from_landmarks(rgb: np.ndarray, landmarks) -> list | None:
-    """Pure geometry: normalized (x, y) landmarks -> [top_band, bottom_band].
+def band_boxes(rgb: np.ndarray, landmarks) -> list | None:
+    """Pure geometry: normalized (x, y) landmarks -> [(y0, y1, x0, x1)] per band.
 
     top = shoulders (padded up for hat/hair, which landmarks miss) to hips;
     bottom = hips to ankles. Columns span all landmarks plus 8% padding.
@@ -120,20 +122,31 @@ def bands_from_landmarks(rgb: np.ndarray, landmarks) -> list | None:
     x0 = int(max(0, xs.min() - pad_x))
     x1 = int(min(w, xs.max() + pad_x))
     top_pad = 0.10 * (ankle - shoulder + 1)
-    top = rgb[int(max(0, shoulder - top_pad)):int(hip), x0:x1]
-    bot = rgb[int(hip):int(min(h, ankle + top_pad)), x0:x1]
-    if top.shape[0] < 8 or bot.shape[0] < 8:
+    y_top = int(max(0, shoulder - top_pad))
+    y_bot = int(min(h, ankle + top_pad))
+    if int(hip) - y_top < 8 or y_bot - int(hip) < 8:
         return None
-    return [top, bot]
+    return [(y_top, int(hip), x0, x1), (int(hip), y_bot, x0, x1)]
 
 
-def person_bands(rgb: np.ndarray, landmarker=None) -> list | None:
-    """Pose-located garment bands, or None on ANY failure (offline-safe).
+def bands_from_landmarks(rgb: np.ndarray, landmarks) -> list | None:
+    """Pure geometry: normalized (x, y) landmarks -> [top_band, bottom_band].
+
+    Crops of `band_boxes`; identical output to the pre-mask pipeline, which
+    the masked path falls back to when the person mask is degenerate.
+    """
+    boxes = band_boxes(rgb, landmarks)
+    if boxes is None:
+        return None
+    return [rgb[y0:y1, x0:x1] for (y0, y1, x0, x1) in boxes]
+
+
+def _detect(rgb: np.ndarray, landmarker=None) -> list | None:
+    """Pose landmarks as (x, y) tuples, or None on ANY failure (offline-safe).
 
     An injected landmarker receives the raw RGB array (test seam); the real
     path wraps it in mp.Image and creates the cached landmarker on first
-    use. No exception ever escapes: bands.garment_bands relies on this to
-    fall back cleanly.
+    use. No exception ever escapes: callers rely on this to fall back cleanly.
     """
     try:
         if landmarker is None:
@@ -147,6 +160,47 @@ def person_bands(rgb: np.ndarray, landmarker=None) -> list | None:
         lms = res.pose_landmarks
         if not lms:
             return None
-        return bands_from_landmarks(rgb, [(lm.x, lm.y) for lm in lms[0]])
+        return [(lm.x, lm.y) for lm in lms[0]]
+    except Exception:
+        return None
+
+
+def person_bands(rgb: np.ndarray, landmarker=None) -> list | None:
+    """Pose-located garment-band crops, or None on ANY failure (offline-safe).
+
+    Unmasked column-span crops: the fallback when masking is unavailable.
+    """
+    lms = _detect(rgb, landmarker)
+    if lms is None:
+        return None
+    return bands_from_landmarks(rgb, lms)
+
+
+def person_masked_bands(rgb: np.ndarray, landmarker=None) -> list | None:
+    """Masked garment bands: per-band pixel clouds of the person only.
+
+    GrabCut carves the person out of the column span so wall/chair/brick
+    pixels never enter the color features. A degenerate mask falls back to
+    the plain crops; a band with < 8 masked pixels (or any failure) returns
+    None so bands.garment_bands falls through to strip+segment. Never raises.
+    """
+    try:
+        lms = _detect(rgb, landmarker)
+        if lms is None:
+            return None
+        boxes = band_boxes(rgb, lms)
+        if boxes is None:
+            return None
+        m = mask.person_mask(rgb, lms)
+        if m is None:
+            return [rgb[y0:y1, x0:x1] for (y0, y1, x0, x1) in boxes]
+        clouds = []
+        for (y0, y1, x0, x1) in boxes:
+            band = rgb[y0:y1, x0:x1]
+            cloud = band[m[y0:y1, x0:x1] == 1]
+            if cloud.shape[0] < 8:
+                return None
+            clouds.append(cloud)
+        return clouds
     except Exception:
         return None

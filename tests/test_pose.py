@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import fitcheck_ml.mask as mask_mod
 import fitcheck_ml.pose as pose
 from fitcheck_ml.pose import PoseAssetError, bands_from_landmarks, person_bands, pose_asset_path
 
@@ -171,3 +172,52 @@ def test_ensure_asset_bare_relative_path(monkeypatch):
     # crash the download path (review set-aside #7, hardened).
     monkeypatch.setattr(pose, "_download", lambda url, path: None)
     assert pose._ensure_asset("rel.task") == "rel.task"
+
+
+def test_band_boxes_match_crop_geometry():
+    boxes = pose.band_boxes(_rgb(), _fake_landmarks())
+    assert boxes == [(47, 100, 80, 219), (100, 192, 80, 219)]
+
+
+def _red_blob_photo():
+    img = np.zeros((200, 300, 3), dtype=np.uint8)
+    img[:, :] = (128, 128, 128)
+    img[60:160, 100:200] = (200, 40, 40)
+    return img
+
+
+def test_person_masked_bands_drop_background():
+    lm = SimpleNamespace(detect=lambda im: SimpleNamespace(
+        pose_landmarks=[_fake_mediapipe_lms()]))
+    bands = pose.person_masked_bands(_red_blob_photo(), landmarker=lm)
+    assert bands is not None and len(bands) == 2
+    for b in bands:
+        assert b.ndim == 2 and b.shape[1] == 3
+        assert np.mean(b == np.array([128, 128, 128])) < 0.1
+
+
+def test_person_masked_bands_falls_back_when_mask_is_none(monkeypatch):
+    lm = SimpleNamespace(detect=lambda im: SimpleNamespace(
+        pose_landmarks=[_fake_mediapipe_lms()]))
+    monkeypatch.setattr(mask_mod, "person_mask", lambda *a, **k: None)
+    got = pose.person_masked_bands(_red_blob_photo(), landmarker=lm)
+    want = pose.bands_from_landmarks(_red_blob_photo(), _fake_landmarks())
+    assert [b.shape for b in got] == [b.shape for b in want]
+
+
+def test_person_masked_bands_none_when_a_band_is_empty(monkeypatch):
+    lm = SimpleNamespace(detect=lambda im: SimpleNamespace(
+        pose_landmarks=[_fake_mediapipe_lms()]))
+
+    def top_only(rgb, landmarks):
+        m = np.zeros(rgb.shape[:2], dtype=np.uint8)
+        m[60:100, :] = 1
+        return m
+
+    monkeypatch.setattr(mask_mod, "person_mask", top_only)
+    assert pose.person_masked_bands(_red_blob_photo(), landmarker=lm) is None
+
+
+def test_person_masked_bands_no_person_is_none():
+    lm = SimpleNamespace(detect=lambda im: SimpleNamespace(pose_landmarks=[]))
+    assert pose.person_masked_bands(_rgb(), landmarker=lm) is None
