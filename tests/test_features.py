@@ -83,3 +83,20 @@ def test_outfit_features_single_band_matches_extract_features():
 def test_outfit_features_empty_bands_does_not_crash():
     f = outfit_features([])
     assert set(f) >= {"brightness", "color_count", "palette"}
+
+
+def test_outfit_features_accepts_pixel_clouds():
+    img = _solid(100, 100, (120, 60, 30))
+    assert outfit_features([img.reshape(-1, 3)]) == outfit_features([img])
+
+
+def test_outfit_features_mixed_crop_and_cloud():
+    top = _solid(100, 200, (200, 50, 50))
+    bot = _solid(100, 200, (40, 40, 120))
+    assert outfit_features([top, bot.reshape(-1, 3)]) == outfit_features([top, bot])
+
+
+def test_outfit_features_grayscale_band_unchanged():
+    gray = np.zeros((100, 100), dtype=np.uint8)
+    gray[:, :] = 90
+    assert outfit_features([gray]) == extract_features(gray)

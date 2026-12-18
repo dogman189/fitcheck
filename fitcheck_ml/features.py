@@ -135,10 +135,14 @@ def outfit_features(bands: list[np.ndarray]) -> dict:
 
     Garment bands (not the whole photo) keep background texture out of the
     color statistics: color_count stops over-counting scenery and stops
-    collapsing to 1 on complex scenes. Empty bands -> degenerate single-black-
-    pixel stats, never a crash.
+    collapsing to 1 on complex scenes. Bands may be (H,W,3) crops, (H,W)
+    grayscale, or (N,3) uint8 pixel clouds from the masked pose path. Empty
+    bands -> degenerate single-black-pixel stats, never a crash.
     """
     if not bands:
         return extract_features(np.zeros((1, 1, 3), dtype=np.uint8))
-    pixels = np.concatenate([_as_rgb(b).reshape(-1, 3) for b in bands])
+    pixels = np.concatenate([
+        b if b.ndim == 2 and b.shape[1] == 3 else _as_rgb(b).reshape(-1, 3)
+        for b in bands
+    ])
     return _pixel_stats(pixels)
