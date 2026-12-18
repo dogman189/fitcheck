@@ -122,6 +122,40 @@ def test_skin_folds_into_the_neutral_family():
     assert extract_features(img)["color_count"] == 2
 
 
+def test_accessory_straps_and_tie_fold_to_one_family():
+    # bright yellow suspenders + muted warm tie base are one accessory colorway
+    # even though their saturations sit ~0.58 apart (images(4) gate lesson):
+    # hue-shifted (>25deg shading window) + saturation-straddling + value-close
+    # folds them.
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    img[0:80] = (240, 190, 30)
+    img[80:160] = (224, 144, 144)
+    img[160:240] = (20, 35, 90)
+    assert extract_features(img)["color_count"] == 2
+
+
+def test_warm_trio_stays_distinct():
+    # baguette-photo guard: skin / orange / yellow warm tones are three colors,
+    # not one family — the accessory clause's hue floor (>25deg: warm shading
+    # is hue-adjacent, accessories are hue-shifted), its saturation gap
+    # (>=0.45) and its value window (<=0.10) must leave them alone.
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    img[0:60] = (240, 192, 160)
+    img[60:120] = (225, 129, 65)
+    img[120:180] = (175, 175, 79)
+    img[180:240] = (58, 92, 160)
+    assert extract_features(img)["color_count"] == 4
+
+
+def test_white_highlight_folds_into_light_shirt():
+    # a light-blue shirt's near-white highlights are the same garment color,
+    # not a second palette entry (images(4): white tee highlight vs shirt blue).
+    img = np.zeros((200, 200, 3), dtype=np.uint8)
+    img[0:100] = (208, 240, 240)
+    img[100:200] = (141, 181, 231)
+    assert extract_features(img)["color_count"] == 1
+
+
 def test_washed_denim_scene_stays_honest():
     # the images(2) shape: white tank, skin arm, washed light denim, dark shoes
     # must read as three colors, not four-plus (the too_many_colors false flag)

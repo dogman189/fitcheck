@@ -16,6 +16,26 @@ _NEUTRAL_V = 0.12     # value below which a color reads as neutral
 _MERGE_HUE = 25.0     # hue distance (degrees) within which two colors are one family
 _MERGE_S = 0.15       # saturation difference tolerated inside one family
 _MERGE_V = 0.30       # value difference tolerated inside one family (lighting shading)
+# Highlight clause: a garment's near-white highlights (saturation at or below
+# _HL_S) are the same garment color as its hue-adjacent body at nearly the
+# same value (images(4): white shirt highlight, sat 0.13, vs light-blue shirt
+# — hue 20-40 deg apart, value identical). Hue stays under _HL_HUE so navy
+# (60 deg from white) never folds in; value stays under _HL_V so the baguette
+# photo's pale-yellow shading bins (value >=0.125 from every warm bin) stay put.
+_HL_S = 0.20          # saturation at or below which a bin reads as a highlight
+_HL_HUE = 45.0        # hue window for the highlight fold
+_HL_V = 0.06          # value window for the highlight fold
+# Accessory clause: one accessory colorway can span a big saturation gap at
+# close value — bright yellow suspenders next to a muted gold tie base
+# (images(4): hue 28-50 deg apart, sat 0.46 vs 0.92, value identical). Hue is
+# strictly outside the shading window (_MERGE_HUE): skin tones and their
+# shading are hue-adjacent (baguette warm pairs <=10 deg), accessories are
+# hue-shifted. The saturation floor (_ACC_S) keeps baguette's skin<->orange
+# bins (0.40 apart) apart; the value cap (_ACC_V) keeps its pale-yellow
+# shading (0.125-0.251 from warm bins) out of the fold.
+_ACC_HUE_MAX = 60.0   # hue window cap for the accessory fold
+_ACC_S = 0.45         # saturation gap that marks same accessory, different shade
+_ACC_V = 0.10         # value window for the accessory fold
 
 
 def _bin_centers(sig: np.ndarray) -> np.ndarray:
@@ -78,7 +98,13 @@ def _hsv_families(sig: np.ndarray, counts: np.ndarray) -> list[tuple[int, tuple[
     scatter up to 300 degrees of hue for a single garment color), when both
     read as neutrals at nearby value, or when hue is within _MERGE_HUE degrees
     and saturation/value within _MERGE_S/_MERGE_V — the last rule is what
-    folds a skin-toned bin into a white tank (RGB 45 apart, hue identical).
+    folds a skin-toned bin into a white tank (RGB 45 apart, hue identical) —
+    or when one side is a near-white highlight (_HL_S) at hue within _HL_HUE
+    degrees and value within _HL_V of the other: a garment's highlights are
+    its color, not a second color. Or when hue is strictly outside the shading
+    window (_MERGE_HUE) but within _ACC_HUE_MAX while the saturation gap is at
+    least _ACC_S and value within _ACC_V: one accessory colorway in a bright
+    and a muted shade (yellow suspenders, gold tie base).
     Hue distance is circular (reds meet across the 0/360 seam).
     """
     pts = _bin_centers(sig)
@@ -94,6 +120,12 @@ def _hsv_families(sig: np.ndarray, counts: np.ndarray) -> list[tuple[int, tuple[
         dh = min(dh, 180 - dh) * 2.0  # OpenCV hue units are half-degrees
         if neutral[i] and neutral[j]:
             return abs(v[i] - v[j]) <= _NEUTRAL_V
+        if (min(s[i], s[j]) <= _HL_S and dh <= _HL_HUE
+                and abs(v[i] - v[j]) <= _HL_V):
+            return True
+        if (_MERGE_HUE < dh <= _ACC_HUE_MAX and abs(s[i] - s[j]) >= _ACC_S
+                and abs(v[i] - v[j]) <= _ACC_V):
+            return True
         return (dh <= _MERGE_HUE and abs(s[i] - s[j]) <= _MERGE_S
                 and abs(v[i] - v[j]) <= _MERGE_V)
 
