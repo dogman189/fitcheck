@@ -60,7 +60,7 @@ async function rateFile(file) {
   if (!file || busy) return;
 
   if (!/^image\/(jpeg|png)$/.test(file.type)) {
-    setStatus("Please choose a JPEG or PNG photo.", true);
+    setStatus("Choose a JPEG or PNG photo.", true);
     return;
   }
   if (port === null) {
@@ -95,10 +95,19 @@ async function rateFile(file) {
       suggestionsEl.appendChild(li);
     }
     resultEl.hidden = false;
-    setStatus("Done. Drop another photo whenever you like.");
+    // The rating is the app's primary output. The aria-live result panel
+    // reveals by un-hiding, which screen readers do not reliably announce;
+    // the status line (role="status") is announced everywhere, so the score
+    // and verdict ride there too.
+    setStatus(`Rated ${b.rating}/10. ${ratingLabel(b.rating)} Drop another photo whenever you like.`);
   } catch (err) {
     resultEl.hidden = true;
-    setStatus(`Could not rate: ${err.message}`, true);
+    // err.message can carry the backend's multi-line stderr tail (main.js
+    // appends "Last output: ..."), which reads as a run-on in the status
+    // line. Collapse it to one line, cap the detail, and name a next step.
+    const detail = String(err.message).replace(/\s+/g, " ").trim();
+    const capped = detail.length > 120 ? detail.slice(0, 119).trimEnd() + "…" : detail;
+    setStatus(`Could not rate: ${capped} — try again, or drop a different photo.`, true);
   } finally {
     statusEl.classList.remove("busy");
     busy = false;
@@ -106,6 +115,16 @@ async function rateFile(file) {
 }
 
 pickBtn.addEventListener("click", () => fileInput.click());
+
+// Clicking the dashed zone opens the picker too: cursor: pointer promised
+// this, but no handler delivered it. Clicks landing on the button or the
+// hidden input are skipped — the button owns its own click, and the picker
+// call's own event bubbling back up must not re-enter this handler.
+dropzone.addEventListener("click", (e) => {
+  if (e.target.closest("button, input")) return;
+  fileInput.click();
+});
+
 fileInput.addEventListener("change", () => rateFile(fileInput.files[0]));
 
 // Drag & drop: claim every drag at the document level. Without preventDefault()
@@ -140,3 +159,11 @@ dropzone.addEventListener("dragleave", (e) => {
 themeToggleBtn.addEventListener("click", () => {
   window.fitcheckTheme.toggleTheme();
 });
+
+// theme.js ran in <head>, before this button existed, so its startup apply()
+// skipped the aria-checked mirror: a light launch kept the markup default and
+// announced "Dark mode: on" to screen readers while painting light (WCAG 4.1.2).
+// Sync once now that the markup has landed; later flips and system changes
+// re-sync through applyTheme. Exposed globally for the smoke harness to pin.
+window.syncThemeToggle = window.fitcheckTheme.syncThemeToggle;
+window.syncThemeToggle();

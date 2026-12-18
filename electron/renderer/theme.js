@@ -24,12 +24,26 @@
     return v !== null ? v : systemTheme();
   }
 
-  function applyTheme(theme) {
-    document.documentElement.dataset.theme = theme;
-    // The toggle button does not exist yet on the pre-redesign page; guard
-    // so this module also works before the markup lands.
+  // Mirror a theme onto the switch so screen readers announce the theme the
+  // page is actually showing (WCAG 4.1.2). The button does not exist while
+  // this module loads in <head>, so guard and let the renderer re-sync once
+  // the markup lands.
+  function announceToggle(theme) {
     const toggle = document.getElementById("theme-toggle");
     if (toggle) toggle.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    announceToggle(theme);
+  }
+
+  // Re-announce from the resolved theme. The renderer calls this at startup,
+  // after this module's <head> apply() ran before the button existed — without
+  // it a light launch keeps the markup's aria-checked="true" and announces
+  // "Dark mode: on" while painting light.
+  function syncThemeToggle() {
+    announceToggle(resolveTheme());
   }
 
   function toggleTheme() {
@@ -58,6 +72,6 @@
     followMq.addEventListener("change", followHandler);
   }
 
-  window.fitcheckTheme = { resolveTheme, applyTheme, toggleTheme, initTheme };
+  window.fitcheckTheme = { resolveTheme, applyTheme, toggleTheme, initTheme, syncThemeToggle };
   initTheme();
 })();
