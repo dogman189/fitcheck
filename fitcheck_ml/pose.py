@@ -93,8 +93,9 @@ def _build_options(asset: str):
 def _get_landmarker():
     """Create (and cache) the mediapipe PoseLandmarker; raise on any failure.
 
-    The mediapipe import is lazy so module import stays cheap and the
-    failure surfaces here — where person_bands can catch it — not at import.
+    The mediapipe import is lazy so module import stays cheap — the failure
+    surfaces here, where _detect catches it and degrades to None — not at
+    import.
     """
     global _LANDMARKER
     if _LANDMARKER is None:
@@ -173,7 +174,10 @@ def person_bands(rgb: np.ndarray, landmarker=None) -> list | None:
     lms = _detect(rgb, landmarker)
     if lms is None:
         return None
-    return bands_from_landmarks(rgb, lms)
+    try:
+        return bands_from_landmarks(rgb, lms)
+    except Exception:
+        return None
 
 
 def person_masked_bands(rgb: np.ndarray, landmarker=None) -> list | None:

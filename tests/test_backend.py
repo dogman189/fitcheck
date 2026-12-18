@@ -13,7 +13,8 @@ def _png_bytes():
 
 def _no_pose(monkeypatch):
     # Pose fails fast offline: tests never download the pose asset.
-    # person_bands -> None -> garment_bands falls back to strip+segment,
+    # _get_landmarker raising inside _detect (which person_masked_bands
+    # calls) degrades to None -> garment_bands falls back to strip+segment,
     # proving the whole rating path end-to-end without network.
     def boom():
         raise RuntimeError("pose unavailable in tests")

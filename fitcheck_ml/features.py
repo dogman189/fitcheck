@@ -11,8 +11,11 @@ _BIN = 32  # quantization bin size for palette / color counting
 _MAX_PALETTE = 5
 _MIN_BIN_FRAC = 0.01  # bins holding < this fraction of pixels are noise, not colors
 _MERGE_DIST = 40.0    # rescue path: bin RGB centers within this distance are the same color
-_NEUTRAL_S = 0.12     # saturation below which a color reads as neutral (white/black/grey)
-_NEUTRAL_V = 0.12     # value below which a color reads as neutral
+_NEUTRAL_S = 0.12     # saturation below which a color reads as a dark neutral
+                      # (black / shadow grey); white never qualifies — its
+                      # value (~0.95) fails _NEUTRAL_V and the highlight
+                      # clause is what folds near-white into a garment color.
+_NEUTRAL_V = 0.12     # value below which a color reads as dark
 _MERGE_HUE = 25.0     # hue distance (degrees) within which two colors are one family
 _MERGE_S = 0.15       # saturation difference tolerated inside one family
 _MERGE_V = 0.30       # value difference tolerated inside one family (lighting shading)
@@ -119,6 +122,9 @@ def _hsv_families(sig: np.ndarray, counts: np.ndarray) -> list[tuple[int, tuple[
         dh = abs(h[i] - h[j])
         dh = min(dh, 180 - dh) * 2.0  # OpenCV hue units are half-degrees
         if neutral[i] and neutral[j]:
+            # both sides passed the neutral test (s, v < 0.12), so
+            # |v_i - v_j| <= _NEUTRAL_V is always true — vacuous by
+            # construction; dark neutrals merge unconditionally.
             return abs(v[i] - v[j]) <= _NEUTRAL_V
         if (min(s[i], s[j]) <= _HL_S and dh <= _HL_HUE
                 and abs(v[i] - v[j]) <= _HL_V):

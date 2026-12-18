@@ -112,7 +112,7 @@ def test_lighting_shading_of_one_color_counts_once():
     assert len(f["palette"]) == 1
 
 
-def test_skin_folds_into_the_neutral_family():
+def test_skin_folds_into_the_white_family():
     # white tank + skin arm + light denim: skin is body, not an outfit color,
     # so it folds into the neutral family instead of counting as a fourth color
     img = np.zeros((240, 200, 3), dtype=np.uint8)
@@ -127,6 +127,13 @@ def test_accessory_straps_and_tie_fold_to_one_family():
     # even though their saturations sit ~0.58 apart (images(4) gate lesson):
     # hue-shifted (>25deg shading window) + saturation-straddling + value-close
     # folds them.
+    #
+    # Margins of the robust fire (from the ledger, for the next recalibrator):
+    # the merge is carried by the suspenders pair — bin hue 50° vs the 60°
+    # cap (10° hue margin), satdiff 0.616 vs the 0.45 floor (0.166 saturation
+    # margin), valdiff 0 vs the 0.10 cap (0.10 value margin). The tightest
+    # observed pair (tie <-> yellow primary bins) carries only 0.009 saturation
+    # margin and flipped no rating under the jitter probe.
     img = np.zeros((240, 200, 3), dtype=np.uint8)
     img[0:80] = (240, 190, 30)
     img[80:160] = (224, 144, 144)
@@ -165,3 +172,17 @@ def test_washed_denim_scene_stays_honest():
     img[120:200] = (160, 180, 215)
     img[200:240] = (50, 50, 55)
     assert extract_features(img)["color_count"] == 3
+
+
+def test_reds_fold_across_the_hue_seam():
+    # Red garments are the most common fashion color and must merge across
+    # the 0/360 hue seam: raw bands at hue 358° and 2° quantize to bin
+    # centers at 352° and 0° (OpenCV units 176 vs 0) — circular distance
+    # 8°, so they fold into one family, while linear distance would read
+    # 352° and split the garment into two. The hue-opposite teal band
+    # (bin center 180°) stays separate under either reading.
+    img = np.zeros((240, 200, 3), dtype=np.uint8)
+    img[0:80] = (240, 26, 33)       # hue 358° -> bin center (240, 16, 48)
+    img[80:160] = (170, 28, 23)     # hue 2°   -> bin center (176, 16, 16)
+    img[160:240] = (40, 200, 210)   # hue 184° -> bin center (48, 208, 208) = hue 180°
+    assert extract_features(img)["color_count"] == 2
