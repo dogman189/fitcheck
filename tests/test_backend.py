@@ -1,4 +1,5 @@
 import io
+import numpy as np
 from PIL import Image
 from fastapi.testclient import TestClient
 
@@ -51,3 +52,23 @@ def test_rate_response_allows_cross_origin(monkeypatch):
 def test_invalid_upload_returns_4xx():              # Review Focus #1
     r = TestClient(app).post("/rate", files={"image": ("bad.png", b"not-an-image", "image/png")})
     assert 400 <= r.status_code < 500
+
+
+def test_rate_uses_masked_person_pixels(monkeypatch):
+    # masked path yields two muted clouds (white / dark, light-vs-dark contrast
+    # so low_contrast cannot fire): cohesive, no issue flags
+    rng = np.random.default_rng(5)
+
+    def _band(base):
+        b = np.tile(np.array(base, dtype=np.float32), (120, 80, 1))
+        b += rng.normal(0.0, 6.0, b.shape)
+        return np.clip(b, 0, 255).astype(np.uint8).reshape(-1, 3)
+
+    clouds = [_band((235, 235, 230)), _band((60, 60, 60))]
+    monkeypatch.setattr(pose, "person_masked_bands",
+                        lambda rgb, landmarker=None: clouds)
+    r = TestClient(app).post("/rate", files={"image": ("o.png", _png_bytes(), "image/png")})
+    assert r.status_code == 200
+    b = r.json()
+    assert b["suggestions"] == ["Looks cohesive!"]
+    assert b["rating"] >= 8

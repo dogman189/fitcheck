@@ -1,12 +1,12 @@
 """Fitcheck backend: POST /rate — worn outfit photo -> coordination rating + suggestions.
 
-Pipeline: decode -> garment bands (pose-located, with a border-bar-strip +
-color-jump fallback) -> color features on the bands -> deterministic cohesion
-score -> 0-10 rating; band features -> issue detection -> template-bank
-suggestions. Everything runs locally/offline: the pose asset is cached on
-first use, and the pairwise compatibility model is out of the runtime path
-(its scores on worn photos track background texture, not garments — see
-docs/superpowers/specs/2026-12-16-feature-based-rating-design.md).
+Pipeline: decode -> garment bands (person-masked pose pixels via GrabCut, with
+a border-bar-strip + color-jump fallback) -> color features on the bands ->
+deterministic cohesion score -> 0-10 rating; band features -> issue detection
+-> template-bank suggestions. Everything runs locally/offline: the pose asset
+is cached on first use, and the pairwise compatibility model is out of the
+runtime path (its scores on worn photos track background texture, not garments
+— see docs/superpowers/specs/2026-12-16-feature-based-rating-design.md).
 """
 
 import cv2
@@ -50,7 +50,7 @@ def run_pipeline(image_bytes: bytes) -> dict:
     if rgb is None:
         raise InvalidUploadError("upload is not a valid image")
 
-    garment_bands = bands_mod.garment_bands(rgb, pose_provider=pose.person_bands)
+    garment_bands = bands_mod.garment_bands(rgb, pose_provider=pose.person_masked_bands)
     feats = features.outfit_features(garment_bands)
     score = cohesion.score_cohesion(feats)
     issues = suggestions.detect_issues(feats)
