@@ -233,6 +233,39 @@ const PAGE_SCRIPT = `
     window.fitcheckTheme.initTheme();
   }
 
+  // --- Switch state is announced correctly (WCAG 4.1.2) ----------------------
+  // The markup ships aria-checked="true"; renderer.js's startup sync must
+  // mirror the resolved theme onto the button, and the sync must track later
+  // overrides. Deterministic on any machine: the stored override pins the
+  // state instead of the system appearance.
+  const syncBtn = document.getElementById("theme-toggle");
+  if (typeof window.syncThemeToggle !== "function") {
+    push(
+      "switch aria-checked tracks the stored theme",
+      false,
+      "window.syncThemeToggle is missing — a light launch announces 'Dark mode: on'"
+    );
+  } else if (!syncBtn) {
+    push("switch aria-checked tracks the stored theme", false, "#theme-toggle is missing");
+  } else {
+    localStorage.setItem("fitcheck-theme", "light");
+    window.syncThemeToggle();
+    const lightAnnounced = syncBtn.getAttribute("aria-checked") === "false";
+    localStorage.setItem("fitcheck-theme", "dark");
+    window.syncThemeToggle();
+    const darkAnnounced = syncBtn.getAttribute("aria-checked") === "true";
+    push(
+      "switch aria-checked tracks the stored theme",
+      lightAnnounced && darkAnnounced,
+      lightAnnounced
+        ? (darkAnnounced ? "" : "dark override not announced")
+        : "light override announced as checked"
+    );
+    // Leave the page clean for any future check.
+    localStorage.removeItem("fitcheck-theme");
+    window.fitcheckTheme.initTheme();
+  }
+
   return out;
 })()
 `;
@@ -247,6 +280,26 @@ app.whenReady().then(async () => {
     win.webContents.once("did-finish-load", resolve);
     win.loadFile(PAGE);
   });
+
+  // The switch must announce the theme the page actually launched with. The
+  // markup ships aria-checked="true"; before the renderer's startup sync a
+  // light-appearance launch with no stored override announced "Dark mode: on"
+  // while painting light (WCAG 4.1.2). This observes the post-load state
+  // before any check touches localStorage. On dark-appearance machines the
+  // markup default happens to match, so the deterministic guard is the
+  // syncThemeToggle check inside PAGE_SCRIPT below.
+  const startupSync = await win.webContents.executeJavaScript(
+    `(() => {
+      const btn = document.getElementById("theme-toggle");
+      const resolved = window.fitcheckTheme.resolveTheme();
+      return btn.getAttribute("aria-checked") === String(resolved === "dark");
+    })()`
+  );
+  report(
+    "switch announces the theme the page launched with",
+    startupSync === true,
+    startupSync === true ? "" : "aria-checked does not match the resolved theme at load"
+  );
 
   const checks = await win.webContents.executeJavaScript(PAGE_SCRIPT);
   for (const c of checks) report(c.name, c.pass, c.detail);
