@@ -89,8 +89,36 @@
         </p>
       </section>
 
-      <!-- Combine view: Task 7 fills this section. -->
-      <section id="view-combine" hidden></section>
+      <section id="view-combine" class="combine-view" hidden>
+        <div id="combine-items" class="combine-items"></div>
+        <p id="combine-empty" class="garment-empty" hidden>
+          No garments yet — add one in the Wardrobe view first.
+        </p>
+        <button id="combine-rate" type="button" disabled>Rate selection</button>
+
+        <section id="combine-result" class="result" aria-live="polite" hidden>
+          <div class="rating">
+            <svg id="combine-ring" viewBox="0 0 96 96" width="96" height="96">
+              <circle class="ring-track" cx="48" cy="48" r="38" stroke-width="8" fill="none" />
+              <circle
+                id="combine-ring-fill"
+                cx="48"
+                cy="48"
+                r="38"
+                stroke-width="8"
+                fill="none"
+                transform="rotate(-90 48 48)"
+              />
+              <text id="combine-rating-value" x="48" y="56" text-anchor="middle" font-size="26" font-weight="700"></text>
+              <text class="ring-outof" x="48" y="72" text-anchor="middle" font-size="10">/10</text>
+            </svg>
+            <p id="combine-rating-label" class="rating-label"></p>
+          </div>
+          <h2 class="suggestions-heading">Suggestions</h2>
+          <ul id="combine-suggestions" class="suggestions"></ul>
+          <p id="combine-note" class="combine-note" hidden></p>
+        </section>
+      </section>
 
       <footer class="privacy">Your photo stays on this machine.</footer>
     </main>

@@ -270,10 +270,13 @@ h1 {
   margin-bottom: 12px;
 }
 
-#ring {
+/* Both rings share one geometry, so the rate view's and the combine view's
+   ids sit in the same rules — identical declarations, two selectors. */
+#ring,
+#combine-ring {
   display: block;
   flex: 0 0 auto;
-  /* The SVG scales through its viewBox, so renderRating's dasharray math
+  /* The SVG scales through its viewBox, so renderRing's dasharray math
      (viewBox units) is untouched. 12vw of the default window is 91px — below
      the 96px floor — so the ring is pixel-identical at the default size. */
   width: clamp(96px, 12vw, 176px);
@@ -285,24 +288,29 @@ h1 {
 }
 
 /* Default before a rating lands; the color classes below win once set. */
-#ring-fill {
+#ring-fill,
+#combine-ring-fill {
   stroke: var(--accent);
   transition: stroke-dasharray 0.4s ease-out;
 }
 
-#ring-fill.ring-green {
+#ring-fill.ring-green,
+#combine-ring-fill.ring-green {
   stroke: var(--accent);
 }
 
-#ring-fill.ring-amber {
+#ring-fill.ring-amber,
+#combine-ring-fill.ring-amber {
   stroke: var(--amber);
 }
 
-#ring-fill.ring-red {
+#ring-fill.ring-red,
+#combine-ring-fill.ring-red {
   stroke: var(--red);
 }
 
-#rating-value {
+#rating-value,
+#combine-rating-value {
   fill: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
@@ -437,6 +445,71 @@ h1 {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+/* --- combine -------------------------------------------------------------- */
+
+.combine-view {
+  margin-bottom: 16px;
+}
+
+.combine-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* One garment per row: the whole row is the label's label, so clicking the
+   name toggles the box. */
+.combine-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.combine-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.combine-item span {
+  color: var(--text);
+  font-size: 13px;
+  /* Long labels wrap instead of spilling past the row. */
+  overflow-wrap: anywhere;
+}
+
+#combine-rate {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Disabled until two garments are checked: dimmed and non-interactive. */
+#combine-rate:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The engine note (model unavailable, missing embeddings) sits under the
+   tips, muted like the other supporting copy. */
+.combine-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* --- footer ------------------------------------------------------------ */

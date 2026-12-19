@@ -35,13 +35,21 @@ function ratingLabel(r) {
 // (same boundaries as ratingLabel): <=2 red, 3-5 amber, >=6 green.
 const CIRC = 2 * Math.PI * 38;
 
-function renderRating(r) {
-  ringFill.setAttribute(
+// Paints one ring's fill for a 0-10 rating: the dash sweep plus the band
+// color class. Both views call it with their own svg ids — the rate view
+// through renderRating (smoke_theme.js pins that path), the combine view
+// directly — so the fill math lives in exactly one place.
+function renderRing(fillEl, r) {
+  fillEl.setAttribute(
     "stroke-dasharray",
     ((r / 10) * CIRC).toFixed(2) + " " + CIRC.toFixed(2)
   );
-  ringFill.classList.remove("ring-green", "ring-amber", "ring-red");
-  ringFill.classList.add(r <= 2 ? "ring-red" : r <= 5 ? "ring-amber" : "ring-green");
+  fillEl.classList.remove("ring-green", "ring-amber", "ring-red");
+  fillEl.classList.add(r <= 2 ? "ring-red" : r <= 5 ? "ring-amber" : "ring-green");
+}
+
+function renderRating(r) {
+  renderRing(ringFill, r);
   ratingEl.textContent = String(r);
   labelEl.textContent = ratingLabel(r);
 }
@@ -183,8 +191,9 @@ const viewButtons = {
   combine: document.getElementById("nav-combine"),
 };
 // A loader runs when its view is switched to, so the view never shows stale
-// data on arrival (the wardrobe list loads; Combine adds its own in Task 7).
-const viewLoaders = { wardrobe: loadGarments };
+// data on arrival (the wardrobe list loads; Combine reloads it into
+// checkboxes so the selection can never outlive the garments it names).
+const viewLoaders = { wardrobe: loadGarments, combine: loadCombineItems };
 
 function switchView(name) {
   const section = viewSections[name];
@@ -369,3 +378,149 @@ async function deleteGarment(item) {
 
 addGarmentBtn.addEventListener("click", () => garmentInput.click());
 garmentInput.addEventListener("change", () => addGarment(garmentInput.files[0]));
+
+// --- combine ------------------------------------------------------------------
+const combineItems = document.getElementById("combine-items");
+const combineEmpty = document.getElementById("combine-empty");
+const combineRateBtn = document.getElementById("combine-rate");
+const combineResult = document.getElementById("combine-result");
+const combineRingFill = document.getElementById("combine-ring-fill");
+const combineRatingEl = document.getElementById("combine-rating-value");
+const combineLabelEl = document.getElementById("combine-rating-label");
+const combineSuggestions = document.getElementById("combine-suggestions");
+const combineNote = document.getElementById("combine-note");
+
+let combineBusy = false;
+// The selection lives as a Set of garment ids, rebuilt from the checked
+// boxes on every change. Exposed globally for the smoke harness to pin,
+// the same way window.switchView is.
+const combineSelection = new Set();
+window.combineSelection = combineSelection;
+
+async function loadCombineItems() {
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  setStatus("Loading your wardrobe…");
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderCombineItems(b.items);
+    const n = b.items.length;
+    setStatus(
+      n === 0
+        ? "No garments yet — add one in the Wardrobe view first."
+        : `Your wardrobe holds ${n} ${n === 1 ? "garment" : "garments"} — select at least 2 to rate.`
+    );
+  } catch (err) {
+    setStatus(`Could not load the wardrobe: ${cappedDetail(err.message)} — try again.`, true);
+  }
+}
+
+function renderCombineItems(items) {
+  combineSelection.clear();
+  combineItems.replaceChildren();
+  combineEmpty.hidden = items.length > 0;
+  for (const item of items) {
+    const row = document.createElement("label");
+    row.className = "combine-item";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.dataset.garmentId = item.id;
+    const name = document.createElement("span");
+    name.textContent = item.label || `garment ${item.id}`;
+    box.addEventListener("change", updateCombineSelection);
+    row.append(box, name);
+    combineItems.appendChild(row);
+  }
+  updateCombineButton();
+}
+
+function updateCombineButton() {
+  combineRateBtn.disabled = combineSelection.size < 2;
+}
+
+// Every checkbox change re-reads the checked boxes into the Set, flips the
+// button, and keeps the status line current — every selection state is
+// announced, never silent.
+function updateCombineSelection() {
+  combineSelection.clear();
+  for (const box of combineItems.querySelectorAll('input[type="checkbox"]:checked')) {
+    combineSelection.add(Number(box.dataset.garmentId));
+  }
+  updateCombineButton();
+  const n = combineSelection.size;
+  if (n >= 2) {
+    setStatus(`${n} garments selected — ready to rate.`);
+  } else {
+    setStatus("Select at least 2 garments.", true);
+  }
+}
+
+// The rating gate is the handler itself, not just the disabled button:
+// below 2 garments it warns and makes no request, whatever the button's
+// state (Review Focus #5, UI side).
+async function rateCombine() {
+  if (combineBusy) return;
+  if (combineSelection.size < 2) {
+    setStatus("Select at least 2 garments.", true);
+    return;
+  }
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  combineBusy = true;
+  setStatus("Rating your selection…");
+  statusEl.classList.add("busy"); // pulse while the engine is thinking (same pattern as /rate)
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/combine`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [...combineSelection] }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderCombineResult(b);
+    // The rating is the app's primary output; it rides the status line so
+    // screen readers announce it (same reasoning as the /rate path).
+    setStatus(`Rated ${b.rating}/10. ${ratingLabel(b.rating)} Rate another selection whenever you like.`);
+  } catch (err) {
+    combineResult.hidden = true;
+    // Same capping the rate path applies: the detail can carry the
+    // backend's multi-line stderr tail.
+    setStatus(`Could not rate the selection: ${cappedDetail(err.message)} — try again.`, true);
+  } finally {
+    statusEl.classList.remove("busy");
+    combineBusy = false;
+  }
+}
+
+// Renders one /combine payload: ring + verdict, suggestions, and the engine
+// note under the tips when present (a null note stays hidden). Pure DOM —
+// the caller owns the status line, the same split renderRating/rateFile use.
+function renderCombineResult(payload) {
+  renderRing(combineRingFill, payload.rating);
+  combineRatingEl.textContent = String(payload.rating);
+  combineLabelEl.textContent = ratingLabel(payload.rating);
+  combineSuggestions.textContent = "";
+  for (const tip of payload.suggestions) {
+    const li = document.createElement("li");
+    li.textContent = tip;
+    combineSuggestions.appendChild(li);
+  }
+  combineNote.hidden = !payload.note;
+  if (payload.note) combineNote.textContent = payload.note;
+  combineResult.hidden = false;
+}
+window.renderCombineResult = renderCombineResult;
+
+combineRateBtn.addEventListener("click", rateCombine);
