@@ -95,10 +95,11 @@ _ensure_asset(pose_asset_path())"
 
 # 4. Stub move-aside — only for machines that ran the stub smoke test under
 #    "The pair model" below. models/ is gitignored (machine-local), and an
-#    untrained stub still "loads" and scores garbage, so every combine would
-#    read 0. Move it aside so day one is rules-only; reversible — move it
-#    back to restore. A trained checkpoint exported to models/compat.keras
-#    lights up the Combine model path automatically (step 5).
+#    untrained stub still "loads" and scores garbage, so Combine's headline
+#    rating would be model noise instead of the rules. Move it aside so day
+#    one is rules-only; reversible — move it back to restore. A trained
+#    checkpoint exported to models/compat.keras lights up the Combine model
+#    path automatically (step 5).
 [ -f models/compat.keras ] && mv models/compat.keras models/compat.stub.keras
 
 # 5. Optional: a trained pair-model checkpoint — export it to
