@@ -2,7 +2,9 @@
 
 Date: 2026-12-19
 Status: approved (conversation 2026-12-19; user confirmed the hybrid and
-confirmed they can train the pair-model checkpoint)
+confirmed they can train the pair-model checkpoint; builder check run and
+resolved the same day — stub-checkpoint question answered by the user:
+move the stub aside)
 
 ## Intent and why
 
@@ -29,13 +31,17 @@ paths in the README: Colab notebook or `training/train_local.py`).
 - Wardrobe view: browse, add, and delete garments; everything survives
   restarts.
 - Combine view: pick 2+ wardrobe garments -> rating (0–10) + 2–3 tips.
-- Pair-model scoring whenever `models/compat.keras` exists; deterministic
-  color rules always work (day-one behavior and tip generation).
+- Pair-model scoring whenever a trained `models/compat.keras` exists;
+  deterministic color rules always work (day-one behavior and tip
+  generation). Setup moves any pre-existing untrained stub aside first, so
+  day one is genuinely rules-only even on machines that ran the README's
+  stub smoke test.
 - Worn-photo rating (`POST /rate`) unchanged — same endpoints, same math,
   same tests.
 - Privacy promise intact: photos and cutouts never leave the machine; the
-  only network touch is the one-time rembg model download at setup (same
-  pattern as the mediapipe pose asset).
+  only network touches are the two one-time setup downloads — the rembg
+  model and the MobileNetV2 ImageNet backbone weights (same pattern as the
+  mediapipe pose asset).
 - Full pytest suite green; no network in tests.
 
 ## Non-goals
@@ -79,11 +85,17 @@ paths in the README: Colab notebook or `training/train_local.py`).
      `features.outfit_features([cutout_pixels])`, and the 128-d embedding
      via `embedding.embed(cutout_rgb)` computed **once at add-time** and
      stored, so combining never re-runs TensorFlow per item.
+   - The embedding is best-effort: if TensorFlow is unavailable or the
+     MobileNetV2 backbone weights are not cached, the row is still created
+     with a NULL embedding and the response carries a note — the upload
+     never hard-fails, and nothing downloads mid-request (the warm-up in
+     item 5 pre-fetches the weights; a garment add missing them errors
+     clearly with the warm-up command instead of hanging).
 2. **Storage.** SQLite via stdlib `sqlite3` (no new dependency) at
    `~/Library/Application Support/fitcheck/fitcheck.db`, with original and
    cutout images in a sibling `garments/` directory. Schema (sketch):
    `garments(id, label, photo_path, cutout_path, palette json, brightness,
-   saturation, contrast, color_count, embedding blob[float32 x128],
+   saturation, contrast, color_count, embedding blob[float32 x128] NULLable,
    created_at)`. Created if absent on backend startup. `label` is an
    optional user-supplied name, defaulting to the photo filename stem.
 3. **Backend endpoints** (`backend/main.py` or a new `backend/wardrobe.py`
@@ -99,19 +111,31 @@ paths in the README: Colab notebook or `training/train_local.py`).
      -> `rating.to_rating`. This reuses the exact calibrated worn-photo
      math, so constants stay valid and `suggestions.detect_issues` keeps
      producing tips from the merged palette.
-   - Model path (when `models/compat.keras` exists): load the checkpoint
-     lazily once, score every pair via `model.score_pair`, average the pair
-     scores, map with `rating.to_rating`. Report the weakest pair
-     ("weakest pair: tee x jeans") as an extra tip.
-   - Headline rating: model mean when the checkpoint exists and loads;
-     rules score otherwise. A corrupt checkpoint degrades to rules with a
-     visible status note, never a crash.
+   - Model path (when `models/compat.keras` exists and every selected
+     garment has an embedding): load the checkpoint lazily once, score every
+     pair via `model.score_pair`, average the pair scores, map with
+     `rating.to_rating`. Report the weakest pair ("weakest pair: tee x
+     jeans") as an extra tip.
+   - Headline rating: model mean when the checkpoint exists, loads, and all
+     selected garments have embeddings; rules score otherwise. A missing
+     embedding on a selected garment falls back to rules with a visible
+     note — never silently dropped, never a 4xx. A corrupt checkpoint
+     degrades to rules with a visible status note, never a crash.
 5. **Dependencies and setup.** `rembg` added to `requirements.txt` (pulls
-   onnxruntime; runs fully local). `run.sh` gains a note/warm-up line for
-   the one-time rembg model download, in the style of the existing mediapipe
-   note. TensorFlow is already in `requirements.txt` and stays a hard
-   dependency for garment capture (embedding); the worn-photo path is
-   untouched by this.
+   onnxruntime; runs fully local). The one-time warm-up (README step, in the
+   style of the existing pose-asset warm-up) pre-fetches **both** model
+   downloads: the rembg U²-Net model and the MobileNetV2 ImageNet backbone
+   weights (~9 MB, `~/.keras/models/`). Without the warm-up, the first
+   garment add would download weights mid-request — which the no-silent-hang
+   rule forbids — so a garment add that finds the weights missing errors
+   clearly with the warm-up command instead of hanging. The same warm-up
+   moves a pre-existing untrained stub aside
+   (`models/compat.keras` -> `models/compat.stub.keras`, reversible) so day
+   one is rules-only even where the README's stub smoke test already ran;
+   the user's trained checkpoint, exported to `models/compat.keras`, lights
+   up the model path automatically. TensorFlow is already in
+   `requirements.txt` and stays a hard dependency for garment capture
+   (embedding); the worn-photo path is untouched by this.
 6. **UI** (`electron/renderer/`). Three views with simple nav: **Rate
    photo** (existing, unchanged), **Wardrobe** (grid of items with cutout
    thumbnails + labels; add garment; delete with confirmation), **Combine**
@@ -146,8 +170,12 @@ paths in the README: Colab notebook or `training/train_local.py`).
 - Combine 2+ garments -> rating 0–10 and 2–3 tips; identical selection
   gives an identical rating (determinism, pinned).
 - With a checkpoint present the rating equals the model's mean pair score
-  (smoke-testable with the untrained stub export from the README); without
-  one, the rating is the rules score. Both paths covered by tests.
+  (smoke-testable by exporting a fresh stub to a temp path — setup moves
+  the on-disk stub aside, so tests must not rely on it); without one, the
+  rating is the rules score. Both paths covered by tests.
+- A garment whose embedding failed to compute still appears in the Wardrobe
+  and participates in combines (rules-rated, with the visible note);
+  `reembed` fills it in later.
 - Worn-photo rating behavior unchanged: the existing suite stays green.
 - No network at runtime after setup; `POST /combine` and garment endpoints
   talk only to 127.0.0.1.
