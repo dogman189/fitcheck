@@ -167,3 +167,205 @@ themeToggleBtn.addEventListener("click", () => {
 // re-sync through applyTheme. Exposed globally for the smoke harness to pin.
 window.syncThemeToggle = window.fitcheckTheme.syncThemeToggle;
 window.syncThemeToggle();
+
+// --- views: nav ------------------------------------------------------------
+// Nav buttons toggle which section is visible; the active button carries
+// aria-pressed. switchView is the entry point the Combine view (Task 7) hangs
+// off, exposed globally for the smoke harness the same way syncThemeToggle is.
+const viewSections = {
+  rate: document.getElementById("view-rate"),
+  wardrobe: document.getElementById("view-wardrobe"),
+  combine: document.getElementById("view-combine"),
+};
+const viewButtons = {
+  rate: document.getElementById("nav-rate"),
+  wardrobe: document.getElementById("nav-wardrobe"),
+  combine: document.getElementById("nav-combine"),
+};
+// A loader runs when its view is switched to, so the view never shows stale
+// data on arrival (the wardrobe list loads; Combine adds its own in Task 7).
+const viewLoaders = { wardrobe: loadGarments };
+
+function switchView(name) {
+  const section = viewSections[name];
+  if (!section) return false;
+  for (const key of Object.keys(viewSections)) {
+    const active = key === name;
+    viewSections[key].hidden = !active;
+    viewButtons[key].setAttribute("aria-pressed", String(active));
+  }
+  const loader = viewLoaders[name];
+  if (loader) loader();
+  return true;
+}
+window.switchView = switchView;
+
+for (const name of Object.keys(viewButtons)) {
+  viewButtons[name].addEventListener("click", () => switchView(name));
+}
+
+// --- wardrobe ---------------------------------------------------------------
+const garmentGrid = document.getElementById("garment-grid");
+const garmentEmpty = document.getElementById("garment-empty");
+const addGarmentBtn = document.getElementById("add-garment");
+const garmentInput = document.getElementById("garment-input");
+const garmentLabel = document.getElementById("garment-label");
+
+let wardrobeBusy = false;
+let thumbGen = 0;
+const thumbUrls = []; // blob: URLs, revoked on the next render
+
+// Same capping the rate path applies to backend details: they can carry a
+// multi-line stderr tail that reads as a run-on in the status line.
+function cappedDetail(message) {
+  const detail = String(message).replace(/\s+/g, " ").trim();
+  return detail.length > 120 ? detail.slice(0, 119).trimEnd() + "…" : detail;
+}
+
+function engineNotReady() {
+  setStatus("Rating engine is not ready yet — try again in a moment.", true);
+}
+
+async function loadGarments() {
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  setStatus("Loading your wardrobe…");
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderGarments(b.items);
+    const n = b.items.length;
+    setStatus(
+      n === 0
+        ? "Your wardrobe is empty — add a garment to get started."
+        : `Your wardrobe holds ${n} ${n === 1 ? "garment" : "garments"}. Add or remove any time.`
+    );
+  } catch (err) {
+    setStatus(`Could not load the wardrobe: ${cappedDetail(err.message)} — try again.`, true);
+  }
+}
+
+function renderGarments(items) {
+  // Bump the generation and revoke last render's thumbnails, so in-flight
+  // fetches from a previous render land nowhere (their URL is revoked the
+  // moment it arrives).
+  thumbGen += 1;
+  const gen = thumbGen;
+  for (const url of thumbUrls) URL.revokeObjectURL(url);
+  thumbUrls.length = 0;
+  garmentGrid.replaceChildren();
+  garmentEmpty.hidden = items.length > 0;
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "garment-card";
+    card.dataset.garmentId = item.id;
+    const thumb = document.createElement("img");
+    thumb.className = "garment-thumb";
+    thumb.alt = `${item.label || `garment ${item.id}`} cutout`;
+    thumb.hidden = true; // until the blob lands; a src-less img paints a broken icon
+    const noPreview = document.createElement("p");
+    noPreview.className = "garment-no-preview";
+    noPreview.textContent = "preview unavailable";
+    noPreview.hidden = true;
+    const labelEl = document.createElement("p");
+    labelEl.className = "garment-label";
+    labelEl.textContent = item.label || `garment ${item.id}`;
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "garment-remove";
+    removeBtn.textContent = "Remove";
+    removeBtn.addEventListener("click", () => deleteGarment(item));
+    card.append(thumb, noPreview, labelEl, removeBtn);
+    garmentGrid.appendChild(card);
+    loadThumb(item.id, thumb, noPreview, gen);
+  }
+}
+
+// Thumbnails go through fetch -> blob -> object URL: CSP's img-src is 'self'
+// and blob:, so a direct http://127.0.0.1 src would be blocked.
+async function loadThumb(id, imgEl, noPreviewEl, gen) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments/${id}/image?kind=cutout`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    if (gen !== thumbGen) {
+      URL.revokeObjectURL(url); // a newer render replaced this card
+      return;
+    }
+    thumbUrls.push(url);
+    imgEl.src = url;
+    imgEl.hidden = false;
+  } catch {
+    if (gen === thumbGen) noPreviewEl.hidden = false;
+  }
+}
+
+async function addGarment(file) {
+  if (!file || wardrobeBusy) return;
+  if (!/^image\/(jpeg|png)$/.test(file.type)) {
+    setStatus("Choose a JPEG or PNG garment photo.", true);
+    return;
+  }
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  wardrobeBusy = true;
+  const form = new FormData();
+  form.append("image", file);
+  const label = garmentLabel.value.trim();
+  if (label) form.append("label", label);
+  setStatus("Capturing garment photo…");
+  statusEl.classList.add("busy"); // pulse while capture runs (same pattern as /rate)
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments`, { method: "POST", body: form });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    await loadGarments();
+    const name = (b.item && b.item.label) || file.name;
+    setStatus(`Added "${name}" to your wardrobe.${b.note ? ` ${b.note}` : ""}`);
+  } catch (err) {
+    setStatus(`Could not add the garment: ${cappedDetail(err.message)} — try again.`, true);
+  } finally {
+    statusEl.classList.remove("busy");
+    wardrobeBusy = false;
+  }
+}
+
+async function deleteGarment(item) {
+  if (wardrobeBusy) return;
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  const name = item.label || `garment ${item.id}`;
+  if (!confirm(`Remove "${name}" from your wardrobe?`)) return;
+  wardrobeBusy = true;
+  setStatus(`Removing "${name}"…`);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments/${item.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    await loadGarments();
+    setStatus(`Removed "${name}" from your wardrobe.`);
+  } catch (err) {
+    setStatus(`Could not remove "${name}": ${cappedDetail(err.message)} — try again.`, true);
+  } finally {
+    wardrobeBusy = false;
+  }
+}
+
+addGarmentBtn.addEventListener("click", () => garmentInput.click());
+garmentInput.addEventListener("change", () => addGarment(garmentInput.files[0]));

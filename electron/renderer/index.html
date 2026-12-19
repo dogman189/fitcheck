@@ -34,11 +34,17 @@
         </p>
       </header>
 
+      <nav id="view-nav" class="view-nav" aria-label="Views">
+        <button id="nav-rate" data-view="rate" type="button" aria-pressed="true">Rate photo</button>
+        <button id="nav-wardrobe" data-view="wardrobe" type="button" aria-pressed="false">Wardrobe</button>
+        <button id="nav-combine" data-view="combine" type="button" aria-pressed="false">Combine</button>
+      </nav>
+
       <p id="status" class="status" role="status">
         Starting the rating engine…
       </p>
 
-      <section class="panel">
+      <section id="view-rate" class="panel">
         <div id="dropzone" class="dropzone">
           <p class="drop-label">
             Drag &amp; drop a photo (JPEG or PNG)<br />or
@@ -70,6 +76,21 @@
           <ul id="suggestions" class="suggestions"></ul>
         </section>
       </section>
+
+      <section id="view-wardrobe" class="wardrobe-view" hidden>
+        <div class="wardrobe-toolbar">
+          <button id="add-garment" type="button">Add garment</button>
+          <input id="garment-label" type="text" placeholder="Label (optional)" aria-label="Garment label" />
+          <input id="garment-input" type="file" accept="image/jpeg,image/png" hidden />
+        </div>
+        <div id="garment-grid" class="garment-grid"></div>
+        <p id="garment-empty" class="garment-empty" hidden>
+          No garments yet — add one to get started.
+        </p>
+      </section>
+
+      <!-- Combine view: Task 7 fills this section. -->
+      <section id="view-combine" hidden></section>
 
       <footer class="privacy">Your photo stays on this machine.</footer>
     </main>
