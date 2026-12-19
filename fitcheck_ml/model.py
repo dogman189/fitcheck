@@ -9,12 +9,20 @@ Uses native Keras 3 (`keras`), which is the backend TF 2.22 wraps as
 `tf.keras` — same model classes, full layer set, saves/loads interchangeably.
 """
 
-import keras
+from __future__ import annotations
+
 import numpy as np
 
 
 def build_model(embedding_dim: int = 128) -> keras.Model:
     """Build the untrained compatibility model (two embeddings -> score in [0,1])."""
+    # Lazy import (garment.py precedent): the `keras.Model` annotations above
+    # and below are unevaluated strings under `from __future__ import
+    # annotations`, so this module — and the whole startup chain — stays
+    # importable without TensorFlow; keras is only needed when a model is
+    # actually built.
+    import keras
+
     emb_a = keras.Input(shape=(embedding_dim,), name="emb_a")
     emb_b = keras.Input(shape=(embedding_dim,), name="emb_b")
 

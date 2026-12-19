@@ -20,7 +20,6 @@ blocks the request before it is sent.
 import itertools
 import os
 
-import keras
 import numpy as np
 from PIL import Image
 
@@ -63,7 +62,11 @@ def load_compat_model(path: str | None = None):
     target = path or os.environ.get("FITCHECK_MODEL_PATH") or _DEFAULT_CHECKPOINT
     if not os.path.exists(target):
         return None
-    return keras.models.load_model(target)
+    # Lazy import (garment.py precedent): keras is pulled in only when a
+    # checkpoint actually needs loading, so this module — and the whole
+    # startup chain — stays importable without TensorFlow installed.
+    from keras import models
+    return models.load_model(target)
 
 
 def combine_rules(pixels: list[np.ndarray]) -> dict:
