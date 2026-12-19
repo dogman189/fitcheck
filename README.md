@@ -28,11 +28,47 @@ electron/ (native UI)  ──spawns──▶  backend/ (FastAPI, local uvicorn)
                                     → features → issue detection → tips
 ```
 
-The pair compatibility model is **out of the runtime path**: on worn/street
-photos its scores track crop background texture, not garment compatibility
-(see `docs/superpowers/specs/2026-12-16-feature-based-rating-design.md`).
-It stays on disk for a future domain retrain on worn photos; the training
-path below is kept for that retrain.
+The pair compatibility model is **out of the worn-photo rating path**: on
+worn/street photos its scores track crop background texture, not garment
+compatibility (see `docs/superpowers/specs/2026-12-16-feature-based-rating-design.md`).
+The Combine view is the exception: it uses the pair model when a trained
+`models/compat.keras` exists (see "Wardrobe & combine"). The training path
+below is kept for that retrain.
+
+## Wardrobe & combine
+
+Photograph each garment once into a local wardrobe, then combine pieces for
+a 0–10 rating + tips:
+
+- **Wardrobe** — add garment photos (JPEG/PNG, one garment per photo).
+  Each add runs the capture pipeline: rembg cutout (GrabCut/whole-photo
+  fallbacks when rembg or its weights are missing), color features, and a
+  128-d pair-model embedding. Capture degrades softly — a visible note
+  tells you when the whole photo is used or the embedding is off. Items
+  persist in `~/Library/Application Support/fitcheck` (override:
+  `FITCHECK_WARDROBE_DIR`) and survive restarts.
+- **Combine** — pick 2+ garments → rating + 2–3 tips. Deterministic color
+  rules always rate; when a trained checkpoint exists at
+  `models/compat.keras` (override: `FITCHECK_MODEL_PATH`) and every
+  selected garment has an embedding, the mean pairwise model score becomes
+  the headline rating, with the weakest pair named first. No checkpoint →
+  rules-only, day one.
+
+Endpoints at a glance (all local, `127.0.0.1` only):
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /rate` | worn-photo rating (unchanged) |
+| `POST /garments` | add a garment (JPEG/PNG upload, optional label) |
+| `GET /garments` | list garments |
+| `GET /garments/{id}/image?kind=original\|cutout` | stored photo/cutout bytes |
+| `DELETE /garments/{id}` | delete a garment (row + both files) |
+| `POST /garments/{id}/reembed` | recompute a garment's embedding |
+| `POST /combine` | rate a selection — body `{"ids": [id, ...]}` (2+) |
+
+Garment photos and cutouts stay on your machine; the only network touches
+are the two one-time setup downloads for this feature — the rembg U²-Net
+model and the MobileNetV2 ImageNet weights (Setup step 3).
 
 ## Setup
 
@@ -47,21 +83,36 @@ python3.12 -m venv .venv
 # 2. Electron app dependencies
 cd electron && npm install && cd ..
 
-# 3. One-time warm-up (needs internet ONCE): downloads the mediapipe pose
-#    asset (~6 MB) into models/. Afterwards, rating is fully offline —
+# 3. One-time warm-up (needs internet ONCE): downloads all three model
+#    assets — the mediapipe pose asset (~6 MB, into models/), the rembg
+#    U²-Net model (~170 MB), and the MobileNetV2 ImageNet weights (~9 MB,
+#    into ~/.keras/models/). Afterwards, rating is fully offline —
 #    no runtime internet, ever.
 .venv/bin/python -c "from fitcheck_ml.pose import _ensure_asset, pose_asset_path; \
 _ensure_asset(pose_asset_path())"
+.venv/bin/python -c "from rembg import new_session; new_session('u2net')"
+.venv/bin/python -c "import numpy as np; from fitcheck_ml.embedding import embed; embed(np.zeros((224, 224, 3), np.uint8))"
 
-# 4. Optional: a pair-model checkpoint at models/compat.keras — training
-#    only, see "The pair model" below. Rating does not need it.
+# 4. Stub move-aside — only for machines that ran the stub smoke test under
+#    "The pair model" below. models/ is gitignored (machine-local), and an
+#    untrained stub still "loads" and scores garbage, so every combine would
+#    read 0. Move it aside so day one is rules-only; reversible — move it
+#    back to restore. A trained checkpoint exported to models/compat.keras
+#    lights up the Combine model path automatically (step 5).
+[ -f models/compat.keras ] && mv models/compat.keras models/compat.stub.keras
+
+# 5. Optional: a trained pair-model checkpoint — export it to
+#    models/compat.keras and the Combine view's model path lights up
+#    automatically; worn-photo rating never needs it. See "The pair model"
+#    below.
 ```
 
-## The pair model (training-only)
+## The pair model (training)
 
-Rating does not use the pair model (see "How it works"). Everything below is
-for a future domain retrain on worn photos — you can skip all of it and the
-app still rates photos.
+Worn-photo rating does not use the pair model (see "How it works") — you
+can skip all of it and the app still rates photos. The Combine view does
+use it when a trained checkpoint exists, so run the training path below if
+you want model-scored combines.
 
 **Option A — quick start (stub checkpoint).** Exports an untrained model,
 useful only to smoke-test the training path:
@@ -72,6 +123,9 @@ mkdir -p models
 from fitcheck_ml.export import export_model; \
 export_model(build_model(embedding_dim=128), 'models/compat')"
 ```
+
+After the smoke test, move the stub aside (Setup step 4) so Combine stays
+rules-only until a trained checkpoint replaces it.
 
 **Option B — real training (Google Colab).** Open
 `training/fitcheck_train.ipynb` in Colab and follow its cells:
@@ -85,8 +139,8 @@ export_model(build_model(embedding_dim=128), 'models/compat')"
    `MyDrive/fitcheck/fitcheck_ml.zip` (the notebook says where).
 4. Run the cells. When done, download
    `MyDrive/fitcheck/models/compat.keras` from Drive and place it at
-   **`models/compat.keras`** in this repo (the checkpoint's home for the
-   future retrain; rating does not load it).
+   **`models/compat.keras`** in this repo — the Combine view picks it up
+   automatically; worn-photo rating never loads it.
 
 **Option C — train on your own Windows PC (no Colab).** Copy this repo to the
 PC and run:
@@ -136,6 +190,11 @@ of hanging.
 
 ## Privacy
 
-- Rating a photo talks only to `127.0.0.1` on your machine.
+- Rating a photo, adding garment photos, and combining garments talk only
+  to `127.0.0.1` on your machine — garment photos and cutouts never leave
+  your computer.
+- The only network touches are the one-time setup downloads (Setup step 3):
+  the mediapipe pose asset (~6 MB), the rembg U²-Net model (~170 MB), and
+  the MobileNetV2 ImageNet weights (~9 MB). No runtime internet, ever.
 - Training uses only the public Polyvore dataset; personal photos are never
   uploaded anywhere.
