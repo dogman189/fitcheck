@@ -9,12 +9,12 @@ runtime path (its scores on worn photos track background texture, not garments
 — see docs/superpowers/specs/2026-12-16-feature-based-rating-design.md).
 """
 
-import cv2
-import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend import suggestions
+from backend.images import decode_image
+from backend.wardrobe import router
 from fitcheck_ml import bands as bands_mod, cohesion, features, pose, rating
 
 
@@ -34,19 +34,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-def _decode(image_bytes: bytes):
-    """Decode upload bytes to an RGB ndarray, or None if not an image."""
-    buf = np.frombuffer(image_bytes, dtype=np.uint8)
-    bgr = cv2.imdecode(buf, cv2.IMREAD_COLOR)
-    if bgr is None:
-        return None
-    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+# Wardrobe capture/list/delete/image/reembed routes live in backend.wardrobe.
+app.include_router(router)
 
 
 def run_pipeline(image_bytes: bytes) -> dict:
     """Rate one outfit photo: bands -> features -> cohesion -> rating + tips."""
-    rgb = _decode(image_bytes)
+    rgb = decode_image(image_bytes)
     if rgb is None:
         raise InvalidUploadError("upload is not a valid image")
 
