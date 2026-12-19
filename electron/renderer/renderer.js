@@ -342,7 +342,7 @@ async function addGarment(file) {
     const b = await res.json();
     await loadGarments();
     const name = (b.item && b.item.label) || file.name;
-    setStatus(`Added "${name}" to your wardrobe.${b.note ? ` ${b.note}` : ""}`);
+    setStatus(`Added “${name}” to your wardrobe.${b.note ? ` ${b.note}` : ""}`);
   } catch (err) {
     setStatus(`Could not add the garment: ${cappedDetail(err.message)} — try again.`, true);
   } finally {
@@ -358,9 +358,9 @@ async function deleteGarment(item) {
     return;
   }
   const name = item.label || `garment ${item.id}`;
-  if (!confirm(`Remove "${name}" from your wardrobe?`)) return;
+  if (!confirm(`Remove “${name}” from your wardrobe?`)) return;
   wardrobeBusy = true;
-  setStatus(`Removing "${name}"…`);
+  setStatus(`Removing “${name}”…`);
   try {
     const res = await fetch(`http://127.0.0.1:${port}/garments/${item.id}`, { method: "DELETE" });
     if (!res.ok) {
@@ -368,9 +368,9 @@ async function deleteGarment(item) {
       throw new Error((body && body.detail) || `HTTP ${res.status}`);
     }
     await loadGarments();
-    setStatus(`Removed "${name}" from your wardrobe.`);
+    setStatus(`Removed “${name}” from your wardrobe.`);
   } catch (err) {
-    setStatus(`Could not remove "${name}": ${cappedDetail(err.message)} — try again.`, true);
+    setStatus(`Could not remove “${name}”: ${cappedDetail(err.message)} — try again.`, true);
   } finally {
     wardrobeBusy = false;
   }

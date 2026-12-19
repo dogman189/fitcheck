@@ -47,7 +47,7 @@
       <section id="view-rate" class="panel">
         <div id="dropzone" class="dropzone">
           <p class="drop-label">
-            Drag &amp; drop a photo (JPEG or PNG)<br />or
+            Drag &amp; drop a photo <span class="nowrap">(JPEG or PNG)</span><br />or
             <button id="pick" type="button">choose a file</button>
           </p>
           <input id="file-input" type="file" accept="image/jpeg,image/png" hidden />
@@ -67,7 +67,7 @@
                 fill="none"
                 transform="rotate(-90 48 48)"
               />
-              <text id="rating-value" x="48" y="56" text-anchor="middle" font-size="26" font-weight="700"></text>
+              <text id="rating-value" x="48" y="57" text-anchor="middle" font-size="30" font-weight="700"></text>
               <text class="ring-outof" x="48" y="72" text-anchor="middle" font-size="10">/10</text>
             </svg>
             <p id="rating-label" class="rating-label"></p>
@@ -79,8 +79,8 @@
 
       <section id="view-wardrobe" class="wardrobe-view" hidden>
         <div class="wardrobe-toolbar">
+          <input id="garment-label" type="text" placeholder="e.g. Navy chinos" aria-label="Garment label" />
           <button id="add-garment" type="button">Add garment</button>
-          <input id="garment-label" type="text" placeholder="Label (optional)" aria-label="Garment label" />
           <input id="garment-input" type="file" accept="image/jpeg,image/png" hidden />
         </div>
         <div id="garment-grid" class="garment-grid"></div>
@@ -109,7 +109,7 @@
                 fill="none"
                 transform="rotate(-90 48 48)"
               />
-              <text id="combine-rating-value" x="48" y="56" text-anchor="middle" font-size="26" font-weight="700"></text>
+              <text id="combine-rating-value" x="48" y="57" text-anchor="middle" font-size="30" font-weight="700"></text>
               <text class="ring-outof" x="48" y="72" text-anchor="middle" font-size="10">/10</text>
             </svg>
             <p id="combine-rating-label" class="rating-label"></p>

@@ -9,6 +9,9 @@
   --bg: #101216;
   --panel: #1b1f26;
   --border: #2a2f37;
+  /* Hover fill for controls and rows: one step toward the edge tint. Dark
+     lifts panel; light lowers panel — the same direction in both themes. */
+  --hover: #232831;
   /* Control edges (WCAG 1.4.11): a 3:1 boundary keeps controls identifiable
      without leaning on shape or label alone. */
   --control-border: #646c7a;
@@ -29,6 +32,7 @@
   --bg: #f5f5f7;
   --panel: #ffffff;
   --border: #e3e4e8;
+  --hover: #eef0f3;
   --control-border: #7c7c82;
   --text: #1d1d1f;
   /* Was #86868b: 3.33:1 on --bg, below the 4.5:1 bar for small text. */
@@ -49,6 +53,57 @@
    display: block), or hidden elements paint instead of disappearing. */
 [hidden] {
   display: none !important;
+}
+
+/* --- interaction states --------------------------------------------------- */
+
+/* One focus language for every control: a 2px accent ring, offset so it
+   never touches the control's own border. Accent clears 3:1 against both
+   theme backgrounds (smoke_contrast guards the pair). */
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Hover and press feedback timing: 150ms is the ceiling for button and row
+   hover, on background-color alone (never `all`). */
+.view-nav button,
+#pick,
+#add-garment,
+.garment-remove,
+#combine-rate,
+.theme-toggle,
+.combine-item {
+  transition: background-color 150ms ease-out;
+}
+
+/* Hover lifts the fill one step toward the edge tint. */
+button:hover:not(:disabled),
+.combine-item:hover {
+  background: var(--hover);
+}
+
+/* Press: scale to 0.96 over 150ms; a disabled control never scales. The
+   fill shift is the press cue on its own, so under reduced motion only the
+   scale drops and the cue survives. */
+button:active:not(:disabled) {
+  transform: scale(0.96);
+  background: var(--hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* A theme swap is a paint, not a transition: suppress every transition for
+   the two frames between apply and repaint so the palette change cannot
+   smear across controls. */
+html.theme-swap,
+html.theme-swap * {
+  transition: none !important;
 }
 
 body {
@@ -152,9 +207,11 @@ h1 {
 }
 
 /* The accent border mirrors aria-pressed, which carries the active-view
-   semantics for assistive tech. */
+   semantics for assistive tech; the lifted fill makes the state readable at
+   a glance, not only through the thin border. */
 .view-nav button[aria-pressed="true"] {
   border-color: var(--accent);
+  background: var(--panel);
 }
 
 /* --- status ----------------------------------------------------------- */
@@ -229,6 +286,12 @@ h1 {
   line-height: 1.6;
 }
 
+/* The format note stays whole: "(JPEG or PNG)" splitting across lines reads
+   as two fragments, not one constraint. */
+.drop-label .nowrap {
+  white-space: nowrap;
+}
+
 #pick {
   background: var(--bg);
   color: var(--text);
@@ -259,6 +322,28 @@ h1 {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
+  /* The rated panel is the app's success moment (infrequent, deliberate):
+     it enters with a 4px rise and a fade over 300ms, ease-out. It replays
+     each time the panel is un-hidden, which is exactly when it is wanted. */
+  animation: result-in 300ms ease-out;
+}
+
+@keyframes result-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Under reduced motion the result panel simply appears. */
+@media (prefers-reduced-motion: reduce) {
+  .result {
+    animation: none;
+  }
 }
 
 /* --- rating ----------------------------------------------------------- */
@@ -340,23 +425,36 @@ h1 {
   text-transform: uppercase;
 }
 
+/* Tips are sentences, not tags: a wrapped sentence inside a pill breaks the
+   pill's shape and reads as a status chip. A plain list with an accent dot
+   keeps every tip on its own line, at body size and body color. */
 .suggestions {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .suggestions li {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 6px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
+  position: relative;
+  padding-inline-start: 18px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.suggestions li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  /* Optical: the 6px dot centers on the first line of the 1.5 line-height. */
+  top: 0.5em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* --- wardrobe ----------------------------------------------------------- */
@@ -478,6 +576,13 @@ h1 {
   width: 16px;
   height: 16px;
   margin: 0;
+}
+
+/* A checked row lights its border with the accent: the checkbox still
+   carries the state for assistive tech, the border just makes the selection
+   readable at a glance down a long list. */
+.combine-item:has(input[type="checkbox"]:checked) {
+  border-color: var(--accent);
 }
 
 .combine-item span {

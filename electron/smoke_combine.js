@@ -250,7 +250,7 @@ const PAGE_SCRIPT = `
       ratingLabel.textContent.length > 0,
     "dash=" + dash.toFixed(2) + " (want ~" + ((7 / 10) * CIRC).toFixed(2) + "), class=" + ringFill.getAttribute("class")
   );
-  push("every suggestion lands as a chip", rated && suggestions.querySelectorAll("li").length === 2);
+  push("every suggestion lands as a list row", rated && suggestions.querySelectorAll("li").length === 2);
   push(
     "the engine note shows under the tips when present",
     rated && !noteEl.hidden && noteEl.textContent === COMBINE_PAYLOAD.note,

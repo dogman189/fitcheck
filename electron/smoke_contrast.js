@@ -55,10 +55,11 @@ function ratio(fg, bg) {
 const PAIRS = [
   ["subtitle / footer / toggle glyphs (muted on bg)", "muted", "bg", 4.5],
   ["status / drop label / ring out-of / heading (muted on panel)", "muted", "panel", 4.5],
-  ["suggestion chips (muted on bg)", "muted", "bg", 4.5],
   ["status error (red on panel)", "red", "panel", 4.5],
   ["h1 + body text (text on bg, large)", "text", "bg", 3.0],
-  ["rating label (text on panel)", "text", "panel", 4.5],
+  ["verdict + tip text (text on panel)", "text", "panel", 4.5],
+  ["hover fill (text on hover)", "text", "hover", 4.5],
+  ["focus ring (accent on bg)", "accent", "bg", 3.0],
   ["rating ring fill + dropzone hover (accent on panel)", "accent", "panel", 3.0],
   ["ring amber band (amber on panel)", "amber", "panel", 3.0],
   ["ring red band (red on panel)", "red", "panel", 3.0],

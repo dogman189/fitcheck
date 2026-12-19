@@ -35,6 +35,13 @@
 
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
+    // The swap is a repaint, not a transition: suppress every transition for
+    // the two frames between apply and paint (styles.css .theme-swap) so the
+    // palette change cannot smear across controls.
+    document.documentElement.classList.add("theme-swap");
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.documentElement.classList.remove("theme-swap");
+    }));
     announceToggle(theme);
   }
 
