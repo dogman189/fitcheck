@@ -14,9 +14,9 @@ calls init_db() first — lazy ensure, no startup hook — and the schema is
 CREATE TABLE IF NOT EXISTS, so repeated inits are idempotent.
 
 The REST surface lives here too (router, included by backend.main): upload,
-list, delete, image, and reembed for garments. Upload validation is the
-endpoint's job: the store's boundary ValueErrors (jpeg/png contract, image
-kind) map to 400s here, so no bad input becomes a 500.
+list, delete, image, reembed, and combine for garments. Upload validation is
+the endpoint's job: the store's boundary ValueErrors (jpeg/png contract,
+image kind) map to 400s here, so no bad input becomes a 500.
 """
 
 import contextlib
@@ -27,11 +27,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from PIL import Image
 
 from backend import images
+from fitcheck_ml import combine as combine_mod
 from fitcheck_ml import garment as garment_mod
 
 _DEFAULT_DATA_DIR = Path.home() / "Library" / "Application Support" / "fitcheck"
@@ -338,3 +339,41 @@ def reembed_garment(item_id: int) -> dict:
     row = get_garment(item_id)
     note = None if row["has_embedding"] else "embedding unavailable — check the setup warm-up"
     return {"item": row, "note": note}
+
+
+@router.post("/combine")
+def combine(ids: list[int] = Body(..., embed=True)) -> dict:
+    """Rate a selection of garments: 0-10 rating + tips.
+
+    Body {"ids": [int, ...]}: fewer than 2 ids -> 400 "select at least 2
+    garments" (Review Focus #5); an unknown id -> 404 "garment {id} not
+    found" (Review Focus #2). Otherwise the selection's stored cutouts feed
+    the color rules, and the pair model joins only when its checkpoint
+    loads: a corrupt or unloadable file degrades to rules with a visible
+    note (Review Focus #4), never a 500. Note precedence: a model-load
+    failure replaces the response note with the pair-model-unavailable
+    note; otherwise rate_combine's own note passes through verbatim (it
+    may be None, or the missing-embeddings note).
+    """
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="select at least 2 garments")
+    items = []
+    for gid in ids:
+        row = get_garment(gid)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"garment {gid} not found")
+        items.append({
+            "label": row["label"],
+            "cutout_path": row["cutout_path"],
+            "embedding": get_embedding(gid),
+        })
+    model = None
+    note = None
+    try:
+        model = combine_mod.load_compat_model()
+    except Exception as exc:  # corrupt/unloadable checkpoint: rules still rate
+        note = f"pair model unavailable ({exc}); rated with color rules."
+    result = combine_mod.rate_combine(items, model)
+    if note is not None:
+        result["note"] = note  # load failure outranks rate_combine's note
+    return result
