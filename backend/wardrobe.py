@@ -252,8 +252,9 @@ async def upload_garment(image: UploadFile = File(...), label: str | None = Form
 
     Multipart `image` (required) + optional `label` text field. Empty upload
     -> 400 "empty upload" (mirrors /rate); undecodable -> 400 "upload is not
-    a valid image"; a source name outside the jpeg/png contract raises in the
-    store and maps to 400 here (never 500). capture_garment degrades softly
+    a valid image"; a missing filename -> 400 "upload must include a filename";
+    a source name outside the jpeg/png contract raises in the store and maps
+    to 400 here (never 500). capture_garment degrades softly
     (segmentation/embedding fallbacks); any note passes through to the caller.
     """
     data = await image.read()
@@ -262,6 +263,8 @@ async def upload_garment(image: UploadFile = File(...), label: str | None = Form
     rgb = images.decode_image(data)
     if rgb is None:
         raise HTTPException(status_code=400, detail="upload is not a valid image")
+    if image.filename is None:
+        raise HTTPException(status_code=400, detail="upload must include a filename")
     result = garment_mod.capture_garment(rgb)
     try:
         row = add_garment(

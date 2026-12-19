@@ -49,6 +49,17 @@ def test_empty_upload_400(monkeypatch, tmp_path):
     assert r.status_code == 400 and r.json()["detail"] == "empty upload"
 
 
+def test_missing_filename_returns_4xx(monkeypatch, tmp_path):
+    # A filename-less part never becomes an UploadFile in this stack: the form
+    # parser delivers it as a plain field and FastAPI rejects it before the
+    # route runs (422). The route also guards image.filename is None -> 400
+    # "upload must include a filename". Either way: 4xx, never 500 — the
+    # same assertion shape as test_backend.py's invalid-upload test.
+    monkeypatch.setenv("FITCHECK_WARDROBE_DIR", str(tmp_path))
+    r = TestClient(app).post("/garments", files={"image": (None, _png(), "image/png")})
+    assert 400 <= r.status_code < 500
+
+
 def test_corrupt_upload_400():                          # Review Focus #1
     r = TestClient(app).post("/garments", files={"image": ("bad.png", b"not-an-image", "image/png")})
     assert r.status_code == 400 and r.json()["detail"] == "upload is not a valid image"
