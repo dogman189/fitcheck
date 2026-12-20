@@ -26,6 +26,19 @@
   --track: #262b33;
   --knob: #ffffff;
   --zone-dash: #3a4250;
+  /* Shared spacing, control geometry, and type scale. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-thumb: 8px;
+  --font-title: 26px;
+  --font-body: 13px;
+  --font-small: 12px;
+  --font-micro: 11px;
 }
 
 :root[data-theme="light"] {
@@ -53,6 +66,24 @@
    display: block), or hidden elements paint instead of disappearing. */
 [hidden] {
   display: none !important;
+}
+
+/* --- shared controls ------------------------------------------------------ */
+
+/* One base geometry for every button-like control and the garment label.
+   The zero-specificity group keeps later state rules in control. */
+:where(#pick, #add-garment, #combine-rate, .garment-remove, .view-nav button, #garment-label) {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  padding: 6px 14px;
+  font-size: var(--font-body);
+  cursor: pointer;
+}
+
+#garment-label {
+  cursor: text;
 }
 
 /* --- interaction states --------------------------------------------------- */
@@ -139,13 +170,13 @@ main {
 
 h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: var(--font-title);
 }
 
 .subtitle {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   line-height: 1.5;
 }
 
@@ -158,7 +189,7 @@ h1 {
   background: none;
   border: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   cursor: pointer;
 }
 
@@ -196,16 +227,6 @@ h1 {
   margin-bottom: 16px;
 }
 
-.view-nav button {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
 /* The accent border mirrors aria-pressed, which carries the active-view
    semantics for assistive tech; the lifted fill makes the state readable at
    a glance, not only through the thin border. */
@@ -223,7 +244,7 @@ h1 {
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 
 .status.error {
@@ -282,7 +303,7 @@ h1 {
 .drop-label {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   line-height: 1.6;
 }
 
@@ -290,16 +311,6 @@ h1 {
    as two fragments, not one constraint. */
 .drop-label .nowrap {
   white-space: nowrap;
-}
-
-#pick {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
 }
 
 #preview {
@@ -419,7 +430,7 @@ h1 {
 .suggestions-heading {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-micro);
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -441,7 +452,7 @@ h1 {
   position: relative;
   padding-inline-start: 18px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-body);
   line-height: 1.5;
 }
 
@@ -464,25 +475,6 @@ h1 {
   align-items: center;
   gap: 10px;
   margin-bottom: 12px;
-}
-
-#add-garment {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-#garment-label {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 13px;
 }
 
 .garment-grid {
@@ -517,32 +509,22 @@ h1 {
 .garment-no-preview {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-micro);
 }
 
 .garment-label {
   margin: 0;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-small);
   font-weight: 600;
   /* Long filenames wrap instead of spilling past the card. */
   overflow-wrap: anywhere;
 }
 
-.garment-remove {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
 .garment-empty {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 
 /* --- combine -------------------------------------------------------------- */
@@ -592,16 +574,6 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-#combine-rate {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
 /* Disabled until two garments are checked: dimmed and non-interactive. */
 #combine-rate:disabled {
   opacity: 0.55;
@@ -613,7 +585,7 @@ h1 {
 .combine-note {
   margin: 10px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-small);
   line-height: 1.4;
 }
 
@@ -622,7 +594,7 @@ h1 {
 .privacy {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-small);
   text-align: center;
 }
 
