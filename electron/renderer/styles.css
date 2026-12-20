@@ -569,7 +569,7 @@ h1 {
 
 .combine-item span {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-body);
   /* Long labels wrap instead of spilling past the row. */
   overflow-wrap: anywhere;
 }

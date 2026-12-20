@@ -39,7 +39,7 @@ timer = setTimeout(() => {
 
 // Runs inside the real page. Returns [{name, pass, detail}] for every check.
 const PAGE_SCRIPT = `
-(() => {
+(async () => {
   const out = [];
   const push = (name, pass, detail) => out.push({ name, pass, detail });
 
@@ -48,6 +48,30 @@ const PAGE_SCRIPT = `
     return out;
   }
   push("theme API loads", true);
+
+  // Use the real wardrobe renderer to create an existing remove button before
+  // the dedicated fixture. The stub keeps this check local and deterministic.
+  window.fetch = async (url) => {
+    if (String(url).includes("/garments") && !String(url).includes("/image")) {
+      return new Response(
+        JSON.stringify({ items: [{ id: 1, label: "Existing garment", has_embedding: false }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error("thumbnail fetch skipped");
+  };
+  document.querySelector("#nav-wardrobe").click();
+  let rendererRemove = null;
+  for (let i = 0; i < 100 && !rendererRemove; i++) {
+    rendererRemove = document.querySelector("#garment-grid .garment-remove");
+    if (!rendererRemove) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  push(
+    "renderer-created remove button exists",
+    !!rendererRemove,
+    rendererRemove ? "" : "wardrobe did not render a remove button"
+  );
+  if (!rendererRemove) return out;
 
   const removeFixture = document.createElement("button");
   removeFixture.type = "button";
@@ -67,14 +91,18 @@ const PAGE_SCRIPT = `
   for (const theme of ["dark", "light"]) {
     window.fitcheckTheme.applyTheme(theme);
     for (const selector of selectors) {
-      const element = document.querySelector(selector);
+      const element = selector === ".garment-remove"
+        ? removeFixture
+        : document.querySelector(selector);
       if (!element) {
         push(theme + " " + selector + " shares control geometry", false, "selector is missing");
         continue;
       }
       const cs = getComputedStyle(element);
       const cursorPass = selector !== "#garment-label" || cs.cursor === "text";
+      const identityPass = selector !== ".garment-remove" || element === removeFixture;
       const pass =
+        identityPass &&
         cs.borderRadius === "8px" &&
         cs.paddingTop === "6px" &&
         cs.paddingRight === "14px" &&
@@ -83,6 +111,7 @@ const PAGE_SCRIPT = `
         cs.fontSize === "13px" &&
         cursorPass;
       const detail = pass ? "" :
+        (selector === ".garment-remove" && !identityPass ? "element=renderer-created; " : "") +
         "radius=" + cs.borderRadius +
         ", padding=" + [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(" ") +
         ", fontSize=" + cs.fontSize +
@@ -106,6 +135,8 @@ app.whenReady().then(async () => {
     win.webContents.once("did-finish-load", resolve);
     win.loadFile(PAGE);
   });
+
+  win.webContents.send("backend-ready", 4321);
 
   const checks = await win.webContents.executeJavaScript(PAGE_SCRIPT);
   for (const c of checks) report(c.name, c.pass, c.detail);
