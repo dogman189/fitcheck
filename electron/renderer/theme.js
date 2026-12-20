@@ -33,15 +33,20 @@
     if (toggle) toggle.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
   }
 
-  function applyTheme(theme) {
+  function applyTheme(theme, suppressSwap = true) {
     document.documentElement.dataset.theme = theme;
     // The swap is a repaint, not a transition: suppress every transition for
     // the two frames between apply and paint (styles.css .theme-swap) so the
-    // palette change cannot smear across controls.
-    document.documentElement.classList.add("theme-swap");
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      document.documentElement.classList.remove("theme-swap");
-    }));
+    // palette change cannot smear across controls. The startup apply in
+    // initTheme() opts out: it runs in <head> before the body paints, so
+    // there is no previous palette to smear — and suppressing there would
+    // leave the class racing any reader that lands in those two frames.
+    if (suppressSwap) {
+      document.documentElement.classList.add("theme-swap");
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.documentElement.classList.remove("theme-swap");
+      }));
+    }
     announceToggle(theme);
   }
 
@@ -66,7 +71,7 @@
   let followHandler = null;
 
   function initTheme() {
-    applyTheme(resolveTheme());
+    applyTheme(resolveTheme(), false); // pre-paint: nothing to smear
     // Follow the system only while no manual override is stored — a flip is
     // a deliberate choice and must not be undone by a later system change.
     if (followMq && followHandler) {

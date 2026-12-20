@@ -424,19 +424,42 @@ async function loadCombineItems() {
 
 function renderCombineItems(items) {
   combineSelection.clear();
+  // Same thumbnail lifecycle as renderGarments: bump the generation and
+  // revoke the last render's URLs, so in-flight fetches from a previous
+  // render land nowhere.
+  thumbGen += 1;
+  const gen = thumbGen;
+  for (const url of thumbUrls) URL.revokeObjectURL(url);
+  thumbUrls.length = 0;
   combineItems.replaceChildren();
   combineEmpty.hidden = items.length > 0;
   for (const item of items) {
-    const row = document.createElement("label");
-    row.className = "combine-item";
+    // The card mirrors the wardrobe's garment-card, with the checkbox in
+    // the Remove button's slot. The whole tile is a <label> wrapping the
+    // box: clicking anywhere on it toggles the selection.
+    const card = document.createElement("label");
+    card.className = "garment-card combine-item";
+    card.dataset.garmentId = item.id;
+    const thumb = document.createElement("img");
+    thumb.className = "garment-thumb";
+    // Decorative: the wrapping label already names the checkbox, so an alt
+    // here would only duplicate it in the accessible name.
+    thumb.alt = "";
+    thumb.hidden = true; // until the blob lands; a src-less img paints a broken icon
+    const noPreview = document.createElement("p");
+    noPreview.className = "garment-no-preview";
+    noPreview.textContent = "preview unavailable";
+    noPreview.hidden = true;
+    const labelEl = document.createElement("p");
+    labelEl.className = "garment-label";
+    labelEl.textContent = item.label || `garment ${item.id}`;
     const box = document.createElement("input");
     box.type = "checkbox";
     box.dataset.garmentId = item.id;
-    const name = document.createElement("span");
-    name.textContent = item.label || `garment ${item.id}`;
     box.addEventListener("change", updateCombineSelection);
-    row.append(box, name);
-    combineItems.appendChild(row);
+    card.append(thumb, noPreview, labelEl, box);
+    combineItems.appendChild(card);
+    loadThumb(item.id, thumb, noPreview, gen);
   }
   updateCombineButton();
 }

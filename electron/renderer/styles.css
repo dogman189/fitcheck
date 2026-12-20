@@ -551,45 +551,42 @@ h1 {
   margin-bottom: 16px;
 }
 
-.combine-items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-/* One garment per row: the whole row is the label's label, so clicking the
-   name toggles the box. */
+/* A combine tile is a wardrobe garment-card that also selects: the card's
+   anatomy and the grid come from the wardrobe's classes, and the whole tile
+   is a <label> wrapping a checkbox. The checkbox stays the control —
+   clicking the card toggles it and assistive tech keeps a real, nameable
+   control — but it steps out of sight: the tile's accent border carries the
+   checked state, so the grid reads as pure garment tiles. */
 .combine-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
   cursor: pointer;
 }
 
+/* Hidden, not display:none: the box stays in the accessibility tree and
+   the focus order, so keyboard users can still toggle with Space. */
 .combine-item input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
   margin: 0;
 }
 
-/* A checked row lights its border with the accent: the checkbox still
-   carries the state for assistive tech, the border just makes the selection
-   readable at a glance down a long list. */
-.combine-item:has(input[type="checkbox"]:checked) {
-  border-color: var(--accent);
+/* The invisible box must not draw its own focus ring: the tile takes it,
+   so keyboard focus is visible on the surface the user actually sees. */
+.combine-item input[type="checkbox"]:focus-visible {
+  outline: none;
 }
 
-.combine-item span {
-  color: var(--text);
-  font-size: 13px;
-  /* Long labels wrap instead of spilling past the row. */
-  overflow-wrap: anywhere;
+.combine-item:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A checked tile lights its border with the accent: the checkbox still
+   carries the state for assistive tech, the border just makes the selection
+   readable at a glance across the grid. */
+.combine-item:has(input[type="checkbox"]:checked) {
+  border-color: var(--accent);
 }
 
 #combine-rate {
