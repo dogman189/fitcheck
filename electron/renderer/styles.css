@@ -237,12 +237,19 @@ h1 {
 
 /* --- status ----------------------------------------------------------- */
 
+/* One surface treatment for status, result, garment cards, and empty states. */
+.status,
+.result,
+.garment-card,
+.garment-empty {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
 .status {
   margin: 0 0 16px;
   padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
   color: var(--muted);
   font-size: var(--font-body);
 }
@@ -280,7 +287,7 @@ h1 {
   display: flex;
   gap: 16px;
   align-items: stretch;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 
 /* While no result is shown (#result is [hidden], so it is not a flex item
@@ -330,9 +337,6 @@ h1 {
 .result {
   flex: 2 1 0;
   padding: 16px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
   /* The rated panel is the app's success moment (infrequent, deliberate):
      it enters with a 4px rise and a fade over 300ms, ease-out. It replays
      each time the panel is un-hidden, which is exactly when it is wanted. */
@@ -470,6 +474,10 @@ h1 {
 
 /* --- wardrobe ----------------------------------------------------------- */
 
+.wardrobe-view {
+  margin-bottom: var(--space-4);
+}
+
 .wardrobe-toolbar {
   display: flex;
   align-items: center;
@@ -480,7 +488,7 @@ h1 {
 .garment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
   margin-bottom: 12px;
 }
 
@@ -488,11 +496,8 @@ h1 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  gap: var(--space-2);
+  padding: var(--space-3);
   text-align: center;
 }
 
@@ -502,7 +507,7 @@ h1 {
   display: block;
   max-width: 100%;
   max-height: 120px;
-  border-radius: 8px;
+  border-radius: var(--radius-thumb);
   object-fit: contain;
 }
 
@@ -523,6 +528,7 @@ h1 {
 
 .garment-empty {
   margin: 0;
+  padding: var(--space-4);
   color: var(--muted);
   font-size: var(--font-body);
 }
@@ -530,7 +536,7 @@ h1 {
 /* --- combine -------------------------------------------------------------- */
 
 .combine-view {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 
 .combine-items {

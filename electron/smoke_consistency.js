@@ -79,6 +79,17 @@ const PAGE_SCRIPT = `
   removeFixture.textContent = "Remove fixture";
   document.body.appendChild(removeFixture);
 
+  const garmentFixture = document.createElement("div");
+  garmentFixture.className = "garment-card";
+  document.body.appendChild(garmentFixture);
+
+  const tile = document.createElement("label");
+  tile.className = "garment-card combine-item";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  tile.appendChild(box);
+  document.body.appendChild(tile);
+
   const selectors = [
     "#pick",
     "#add-garment",
@@ -118,8 +129,49 @@ const PAGE_SCRIPT = `
         (selector === "#garment-label" ? ", cursor=" + cs.cursor : "");
       push(theme + " " + selector + " shares control geometry", pass, detail);
     }
+
+    const surfaces = [".status", ".result", garmentFixture, "#garment-empty"].map((target) =>
+      typeof target === "string" ? document.querySelector(target) : target);
+    const backgrounds = surfaces.map((el) => {
+      if (!el) return { bg: "missing", radius: "missing", border: "missing" };
+      const cs = getComputedStyle(el);
+      return {
+        bg: cs.backgroundColor,
+        radius: cs.borderRadius,
+        border: cs.borderTopWidth + " " + cs.borderTopStyle,
+      };
+    });
+    const surfacePass = surfaces.every(Boolean) && backgrounds.every((s) =>
+      s.radius === "12px" && s.border === "1px solid" && s.bg === backgrounds[0].bg);
+    push(theme + " shared surface geometry", surfacePass,
+      surfacePass ? "" : JSON.stringify(backgrounds));
+
+    const spacingPass = [".panel", ".wardrobe-view", ".combine-view"].every((selector) => {
+      const el = document.querySelector(selector);
+      return el && getComputedStyle(el).marginBottom === "16px";
+    });
+    push(theme + " shared view spacing", spacingPass);
+
+    const dropzone = document.querySelector("#dropzone");
+    const dropzoneStyle = dropzone ? getComputedStyle(dropzone) : null;
+    const dropzonePass = !!dropzoneStyle &&
+      dropzoneStyle.borderTopStyle === "dashed" && dropzoneStyle.borderRadius === "12px";
+    push(theme + " dropzone keeps dashed border and 12px radius", dropzonePass,
+      dropzonePass ? "" : dropzoneStyle
+        ? "borderTopStyle=" + dropzoneStyle.borderTopStyle + ", radius=" + dropzoneStyle.borderRadius
+        : "selector is missing");
+
+    box.checked = false;
+    const uncheckedBorder = getComputedStyle(tile).borderTopColor;
+    box.checked = true;
+    const checkedBorder = getComputedStyle(tile).borderTopColor;
+    const tilePass = checkedBorder !== uncheckedBorder;
+    push(theme + " checked Combine tile changes border", tilePass,
+      tilePass ? "" : "unchecked=" + uncheckedBorder + ", checked=" + checkedBorder);
   }
 
+  garmentFixture.remove();
+  tile.remove();
   removeFixture.remove();
   return out;
 })()
