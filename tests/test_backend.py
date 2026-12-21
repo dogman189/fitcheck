@@ -1,4 +1,8 @@
 import io
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -73,3 +77,27 @@ def test_rate_uses_masked_person_pixels(monkeypatch):
     b = r.json()
     assert b["suggestions"] == ["Looks cohesive!"]
     assert b["rating"] >= 8
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_backend_boots_without_tensorflow():
+    # The shipped release bundles no TensorFlow. The rating chain
+    # backend.main -> fitcheck_ml.bands -> perception must not pull it in:
+    # sys.modules['tensorflow'] = None makes `import tensorflow` raise
+    # ImportError, exactly as an absent package would.
+    code = (
+        "import sys; sys.modules['tensorflow'] = None;"
+        "import backend.main;"
+        "print('ok')"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "ok" in r.stdout

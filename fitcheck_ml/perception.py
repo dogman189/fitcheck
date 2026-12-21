@@ -11,8 +11,6 @@ blank or solid-color images (Review Focus #2).
 import cv2
 import numpy as np
 
-from . import embedding
-
 _MAX_REGIONS = 4
 _BOUNDARY_THRESHOLD = 20.0
 # Minimum grayscale std for the midpoint fallback: below this the image is
@@ -69,4 +67,7 @@ def segment_garments(image: np.ndarray) -> list[np.ndarray]:
 
 def embed_outfit(image: np.ndarray) -> list[np.ndarray]:
     """Embed each garment band of an RGB photo (one 128-d vector per band)."""
+    # Lazy: the shipped release bundles no TensorFlow (see
+    # docs/superpowers/specs/2026-12-20-release-dmg-design.md).
+    from . import embedding
     return [embedding.embed(region) for region in segment_garments(image)]
