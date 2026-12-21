@@ -7,12 +7,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 bash packaging/build_backend.sh
 cd "$ROOT/electron"
-npx electron-builder --config electron-builder.yml
+# Ad-hoc signing (the design's choice: no Developer ID / notarization).
+# CSC_IDENTITY_AUTO_DISCOVERY=false also removes the --timestamp server
+# dependency, which is flaky from this network — the build stays hermetic
+# apart from the one-time rembg weight fetch. electron-builder then skips
+# signing entirely, so sign the assembled bundle ad-hoc here (verified:
+# deep-strict verify passes and the app launches on arm64).
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --config electron-builder.yml
 cd "$ROOT"
 
 APP="$ROOT/release/mac-arm64/Fitcheck.app"
 DMG="$ROOT/release/Fitcheck-0.1.0.dmg"
 test -d "$APP" || { echo "error: $APP missing after electron-builder" >&2; exit 1; }
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 
 # Drag-to-install staging: the app plus an Applications shortcut (the same UX
 # electron-builder's dmg presents).

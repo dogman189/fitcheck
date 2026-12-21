@@ -183,6 +183,34 @@ in a JPEG/PNG photo of an outfit → rating + suggestions appear. If the
 backend can't start (missing deps, etc.), the UI shows a clear error instead
 of hanging.
 
+## Release
+
+```bash
+bash packaging/release.sh        # or: cd electron && npm run dist
+```
+
+Builds `release/Fitcheck-0.1.0.dmg` end-to-end: PyInstaller freezes the
+backend (no TensorFlow — no repo, venv, or node needed on the target
+machine), electron-builder assembles the signed `.app`, and the dmg is
+packaged for drag-to-install: open it, drag Fitcheck.app to Applications.
+
+What the build needs: Python 3.12 + node, and the Setup warm-up's pose asset
+(`models/pose_landmarker_lite.task`). The rembg U²-Net weights are fetched
+once at build time — the only network touch in the whole build; the shipped
+app never goes online.
+
+Two differences from the dev checkout:
+
+- **No TensorFlow in the release** — garment captures show an
+  "embedding unavailable" note and Combine is rules-only; the pair-model
+  path stays a dev/training feature. Worn-photo rating is unaffected.
+- **Development-signed, not notarized** — installs fine on the build Mac; on
+  other Macs, right-click → Open the first time. Developer ID + notarization
+  is a future option.
+
+Your photos still never leave the machine: the packaged app talks only to
+`127.0.0.1`, and every model asset is bundled inside the app.
+
 ## Tests
 
 ```bash
