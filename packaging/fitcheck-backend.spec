@@ -26,7 +26,8 @@ a = Analysis(
         'fitcheck_ml.combine',
         'fitcheck_ml.mask',
         # uvicorn resolves the app through these at runtime.
-        'uvicorn.protocols.http.httptools_impl',
+        # (No httptools entry: it is not in requirements-build.txt, and
+        # uvicorn's h11 fallback is the protocol that actually ships.)
         'uvicorn.lifespan.on',
         'uvicorn.logging',
     ],

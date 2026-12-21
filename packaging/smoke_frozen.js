@@ -77,12 +77,18 @@ watchBackendReady(child, async (port) => {
       process.exit(1);
     }
     const vm = spawnSync("vmmap", [String(child.pid)], { encoding: "utf8" });
-    if (!vm.stdout.includes("libmediapipe")) {
+    if (vm.error) {
+      // vmmap ships with Xcode Command Line Tools; without it the mapping
+      // proof can't run — say so distinctly instead of reporting a false
+      // "pose degraded" (gate 1 + the rating check above still ran).
+      console.log("note: pose proof unavailable (vmmap missing — install Xcode CLT)");
+    } else if (!vm.stdout.includes("libmediapipe")) {
       console.error("FAIL: libmediapipe not mapped after a real-photo rate — pose degraded to fallback");
       child.kill("SIGTERM");
       process.exit(1);
+    } else {
+      console.log(`ok: pose path live on ${PHOTO} (libmediapipe mapped)`);
     }
-    console.log(`ok: pose path live on ${PHOTO} (libmediapipe mapped)`);
   } else {
     console.log(`note: pose proof skipped (${PHOTO} not found); gate 1 only`);
   }

@@ -189,15 +189,16 @@ of hanging.
 bash packaging/release.sh        # or: cd electron && npm run dist
 ```
 
-Builds `release/Fitcheck-0.1.0.dmg` end-to-end: PyInstaller freezes the
+Builds the release dmg (`release/Fitcheck-<version>.dmg`, named after the
+app version in `electron/package.json`) end-to-end: PyInstaller freezes the
 backend (no TensorFlow — no repo, venv, or node needed on the target
 machine), electron-builder assembles the signed `.app`, and the dmg is
 packaged for drag-to-install: open it, drag Fitcheck.app to Applications.
 
 What the build needs: Python 3.12 + node, and the Setup warm-up's pose asset
-(`models/pose_landmarker_lite.task`). The rembg U²-Net weights are fetched
-once at build time — the only network touch in the whole build; the shipped
-app never goes online.
+(`models/pose_landmarker_lite.task`). Dependency installs (pip, npm) and the
+one-time rembg U²-Net weight fetch are the build's only network touches;
+the shipped app never goes online.
 
 Two differences from the dev checkout:
 
@@ -209,7 +210,9 @@ Two differences from the dev checkout:
   is a future option.
 
 Your photos still never leave the machine: the packaged app talks only to
-`127.0.0.1`, and every model asset is bundled inside the app.
+`127.0.0.1`, and every model asset is bundled inside the app. The app also
+refuses to fetch anything at runtime — if a bundled asset is missing (corrupt
+install), it fails with a clear error instead of reaching out.
 
 ## Tests
 

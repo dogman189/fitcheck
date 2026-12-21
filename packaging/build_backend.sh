@@ -9,8 +9,10 @@ VENV="$ROOT/packaging/build/venv"
 if [ ! -x "$VENV/bin/python" ]; then
   echo "first run: creating the build venv (a few minutes)…" >&2
   python3.12 -m venv "$VENV"
-  "$VENV/bin/pip" install -q -r "$ROOT/packaging/requirements-build.txt"
 fi
+# Refresh deps every run: a no-op when satisfied, and it keeps a stale venv
+# from shipping drifted versions after requirements-build.txt changes.
+"$VENV/bin/pip" install -q -r "$ROOT/packaging/requirements-build.txt"
 
 # The release must not bundle TensorFlow — fail loudly if it crept in.
 if "$VENV/bin/python" -c "import tensorflow" 2>/dev/null; then
@@ -44,6 +46,14 @@ if [ ! -f "$ROOT/packaging/build/rembg-home/models/u2net/u2net.onnx" ]; then
   echo "first run: fetching U²-Net weights (once)…" >&2
   REMBG_HOME="$ROOT/packaging/build/rembg-home" \
     "$VENV/bin/python" -c "from rembg import new_session; new_session('u2net')"
+fi
+# rembg verifies the digest at fetch time, but a planted or half-copied file
+# in the staging home would ship unverified — prove the pin here.
+got="$(md5 -q "$ROOT/packaging/build/rembg-home/models/u2net/u2net.onnx")"
+if [ "$got" != "60024c5c889badc19c04ad937298a77b" ]; then
+  echo "error: staged u2net.onnx digest $got != pinned 60024c5c889badc19c04ad937298a77b" >&2
+  echo "       (delete packaging/build/rembg-home to re-fetch)" >&2
+  exit 1
 fi
 mkdir -p "$ROOT/packaging/dist/assets/rembg/models"
 rm -rf "$ROOT/packaging/dist/assets/rembg/models/u2net"

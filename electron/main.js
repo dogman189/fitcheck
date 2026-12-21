@@ -3,6 +3,7 @@
 // failure or a backend that never comes up must show a clear error state,
 // never hang).
 const { app, BrowserWindow } = require("electron");
+const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
@@ -18,14 +19,32 @@ const IS_PACKAGED = app.isPackaged;
 function backendCommand() {
   if (IS_PACKAGED) {
     const resources = process.resourcesPath;
+    const poseAsset = path.join(resources, "assets", "pose_landmarker_lite.task");
+    const rembgHome = path.join(resources, "assets", "rembg");
+    // The release promises no runtime network, and the backend refuses to
+    // fetch a pose asset it was explicitly pointed at. A missing bundled
+    // asset is therefore a corrupt install: fail clearly here instead of
+    // letting the backend stall on a download or degrade silently.
+    const u2net = path.join(rembgHome, "models", "u2net", "u2net.onnx");
+    for (const required of [poseAsset, u2net]) {
+      if (!fs.existsSync(required)) {
+        throw new Error(
+          `bundled asset missing: ${required} — the app bundle is corrupt; reinstall Fitcheck`
+        );
+      }
+    }
     return {
       cmd: path.join(resources, "fitcheck-backend", "fitcheck-backend"),
       args: [],
       env: {
         ...process.env,
         // Offline asset resolution: bundled paths only, never downloads.
-        FITCHECK_POSE_PATH: path.join(resources, "assets", "pose_landmarker_lite.task"),
-        REMBG_HOME: path.join(resources, "assets", "rembg"),
+        // U2NET_HOME outranks REMBG_HOME inside rembg's resolution, so a
+        // stray user export must not redirect weight resolution out of
+        // the bundle — blank it (empty = unset for rembg's checks).
+        FITCHECK_POSE_PATH: poseAsset,
+        REMBG_HOME: rembgHome,
+        U2NET_HOME: "",
       },
     };
   }
@@ -36,7 +55,8 @@ function backendCommand() {
   };
 }
 
-// TensorFlow's first import can be slow; give it a generous but bounded wait.
+// First backend start can be slow (dependency init, model load); give it a
+// generous but bounded wait.
 const READY_TIMEOUT_MS = 120_000;
 
 const { watchBackendReady } = require("./backend_stream");
@@ -68,10 +88,11 @@ let backendChild = null;
 function startBackend(win) {
   // --port 0 lets the OS pick a free port; uvicorn logs the port it actually
   // bound, which we relay to the renderer. No fixed port -> no collisions.
-  const cmd = backendCommand();
-
+  // backendCommand() itself can throw (packaged: missing bundled assets).
+  let cmd;
   let child;
   try {
+    cmd = backendCommand();
     child = spawn(cmd.cmd, cmd.args, {
       cwd: ROOT,
       env: cmd.env,

@@ -66,9 +66,21 @@ def _download(url: str, path: str) -> None:
 
 
 def _ensure_asset(path: str) -> str:
-    """Return the asset path, downloading it once if missing."""
+    """Return the asset path, downloading it once if missing.
+
+    An explicit FITCHECK_POSE_PATH is an operator-declared location: a file
+    missing there is a hard error, never a download. The packaged app sets
+    this env var to its bundled asset, and its offline promise must hold even
+    when that bundle is corrupted — a silent re-fetch would put the only
+    runtime network path back and stall the first /rate for the timeout.
+    """
     if os.path.exists(path):
         return path
+    if os.environ.get("FITCHECK_POSE_PATH"):
+        raise PoseAssetError(
+            f"pose asset unavailable: {path} is missing and "
+            "FITCHECK_POSE_PATH is set explicitly; refusing to download"
+        )
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     try:
         _download(POSE_URL, path)

@@ -167,6 +167,22 @@ def test_ensure_asset_download_failure_raises_asset_error(monkeypatch, tmp_path)
         pose._ensure_asset(str(tmp_path / "models" / "asset.task"))
 
 
+def test_ensure_asset_explicit_override_never_downloads(monkeypatch, tmp_path):
+    # The packaged app points FITCHECK_POSE_PATH at its bundled asset; if
+    # that file goes missing (corrupt install) the offline promise must
+    # hold: hard error, zero network (final-review Important #1).
+    missing = tmp_path / "models" / "missing.task"
+    monkeypatch.setenv("FITCHECK_POSE_PATH", str(missing))
+
+    def offline(*args, **kwargs):
+        raise AssertionError("an explicit pose path must never trigger a download")
+
+    monkeypatch.setattr(urllib.request, "urlopen", offline)
+    monkeypatch.setattr(urllib.request, "urlretrieve", offline)
+    with pytest.raises(PoseAssetError):
+        pose._ensure_asset(str(missing))
+
+
 def test_ensure_asset_bare_relative_path(monkeypatch):
     # a bare filename ("asset.task") has no dirname: makedirs("") must not
     # crash the download path (review set-aside #7, hardened).
