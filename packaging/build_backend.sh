@@ -24,3 +24,29 @@ fi
 
 test -x "$ROOT/packaging/dist/fitcheck-backend/fitcheck-backend"
 echo "ok: packaging/dist/fitcheck-backend/fitcheck-backend"
+
+# ---- Asset staging: the shipped app resolves models via env vars only ----
+# Pose asset — bundled from the repo cache (models/ is gitignored but present
+# after the README warm-up). Missing => fail loudly: a silent runtime download
+# would break the offline promise.
+if [ ! -f "$ROOT/models/pose_landmarker_lite.task" ]; then
+  echo "error: models/pose_landmarker_lite.task missing — run the README warm-up first." >&2
+  exit 1
+fi
+mkdir -p "$ROOT/packaging/dist/assets"
+cp "$ROOT/models/pose_landmarker_lite.task" \
+   "$ROOT/packaging/dist/assets/pose_landmarker_lite.task"
+
+# rembg U²-Net — fetch ONCE into a staging home, then stage the resolved file.
+# The build machine has internet; the shipped app never does. Idempotent:
+# rembg's resolve_existing() reuses a staged copy on re-runs.
+if [ ! -f "$ROOT/packaging/build/rembg-home/models/u2net/u2net.onnx" ]; then
+  echo "first run: fetching U²-Net weights (once)…" >&2
+  REMBG_HOME="$ROOT/packaging/build/rembg-home" \
+    "$VENV/bin/python" -c "from rembg import new_session; new_session('u2net')"
+fi
+mkdir -p "$ROOT/packaging/dist/assets/rembg/models"
+rm -rf "$ROOT/packaging/dist/assets/rembg/models/u2net"
+cp -R "$ROOT/packaging/build/rembg-home/models/u2net" \
+      "$ROOT/packaging/dist/assets/rembg/models/"
+echo "ok: packaging/dist/assets (pose + rembg u2net staged)"
