@@ -1,0 +1,23 @@
+# electron-builder config for the Fitcheck release (electron-builder 26.x).
+# Run via packaging/release.sh (or `npm run dist` from electron/).
+appId: com.dogman189.fitcheck
+productName: Fitcheck
+directories:
+  output: ../release
+files:
+  - package.json
+  - main.js
+  - preload.js
+  - backend_stream.js
+  - renderer/**/*
+extraResources:
+  - from: ../packaging/dist/fitcheck-backend
+    to: fitcheck-backend
+  - from: ../packaging/dist/assets
+    to: assets
+mac:
+  # dir, not dmg: electron-builder's dmgbuild fails at its finalize detach on
+  # this toolchain (force-detaches, then raises regardless). release.sh builds
+  # the dmg container with hdiutil from the signed app — deterministic.
+  target: dir
+  icon: build/icon.png

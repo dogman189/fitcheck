@@ -9,6 +9,33 @@ const { spawn } = require("child_process");
 const ROOT = path.join(__dirname, "..");
 const PYTHON = path.join(ROOT, ".venv", "bin", "python");
 
+// Packaged builds ship the frozen backend (PyInstaller onedir) plus the
+// staged model assets inside the app bundle; dev builds run the repo's venv.
+// The ready-line contract is identical either way: uvicorn's
+// "Uvicorn running on http://127.0.0.1:<port>" on stderr (backend_stream.js).
+const IS_PACKAGED = app.isPackaged;
+
+function backendCommand() {
+  if (IS_PACKAGED) {
+    const resources = process.resourcesPath;
+    return {
+      cmd: path.join(resources, "fitcheck-backend", "fitcheck-backend"),
+      args: [],
+      env: {
+        ...process.env,
+        // Offline asset resolution: bundled paths only, never downloads.
+        FITCHECK_POSE_PATH: path.join(resources, "assets", "pose_landmarker_lite.task"),
+        REMBG_HOME: path.join(resources, "assets", "rembg"),
+      },
+    };
+  }
+  return {
+    cmd: PYTHON,
+    args: ["-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", "0"],
+    env: process.env,
+  };
+}
+
 // TensorFlow's first import can be slow; give it a generous but bounded wait.
 const READY_TIMEOUT_MS = 120_000;
 
@@ -41,19 +68,15 @@ let backendChild = null;
 function startBackend(win) {
   // --port 0 lets the OS pick a free port; uvicorn logs the port it actually
   // bound, which we relay to the renderer. No fixed port -> no collisions.
-  const args = [
-    "-m",
-    "uvicorn",
-    "backend.main:app",
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "0",
-  ];
+  const cmd = backendCommand();
 
   let child;
   try {
-    child = spawn(PYTHON, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(cmd.cmd, cmd.args, {
+      cwd: ROOT,
+      env: cmd.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (err) {
     sendError(win, `Backend failed to start: ${err.message}`);
     return;

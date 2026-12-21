@@ -5,9 +5,11 @@
   "description": "Fitcheck — rate how well the pieces of a worn outfit coordinate",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "bash ../packaging/release.sh"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   }
 }
