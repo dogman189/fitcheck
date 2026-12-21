@@ -11,3 +11,7 @@ cache/
 # Local artifacts that live in the checkout but are not source.
 fitcheck_ml.zip
 images/
+
+# Release build outputs (rebuild with packaging/release.sh).
+packaging/build/
+packaging/dist/
