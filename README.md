@@ -55,9 +55,6 @@ a 0–10 rating + tips:
   selected garment has an embedding, the mean pairwise model score becomes
   the headline rating, with the weakest pair named first. No checkpoint →
   rules-only, day one.
-- **Outfit** — the same wardrobe grouped by garment category (top/bottom/
-  shoes/outerwear/accessory, or Unspecified): pick 2+ pieces → rating +
-  tips through the same combine path.
 
 Endpoints at a glance (all local, `127.0.0.1` only):
 
