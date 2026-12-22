@@ -137,3 +137,24 @@ def test_capture_note_passes_through(monkeypatch, tmp_path):   # Review Focus #3
     r = TestClient(app).post("/garments", files={"image": ("t.png", _png(), "image/png")})
     assert r.status_code == 200
     assert r.json()["note"] == "segmentation unavailable — captured on the whole photo"
+
+
+def test_upload_with_category_roundtrip(monkeypatch, tmp_path):
+    monkeypatch.setenv("FITCHECK_WARDROBE_DIR", str(tmp_path))
+    _fake_capture(monkeypatch)
+    c = TestClient(app)
+    r = c.post("/garments", files={"image": ("tee.png", _png(), "image/png")},
+               data={"label": "red tee", "category": "top"})
+    assert r.status_code == 200
+    assert r.json()["item"]["category"] == "top"
+    assert c.get("/garments").json()["items"][0]["category"] == "top"
+
+
+def test_unknown_category_stored_as_none(monkeypatch, tmp_path):
+    monkeypatch.setenv("FITCHECK_WARDROBE_DIR", str(tmp_path))
+    _fake_capture(monkeypatch)
+    c = TestClient(app)
+    r = c.post("/garments", files={"image": ("tee.png", _png(), "image/png")},
+               data={"category": "hat"})   # not in the known set
+    assert r.status_code == 200
+    assert r.json()["item"]["category"] is None

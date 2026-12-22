@@ -5,7 +5,10 @@ photo bytes (extension from the source name, jpeg/png only) and the RGBA
 cutout saved through Pillow (cv2.imwrite would scramble RGBA channel order).
 Color features live in dedicated columns with the palette as JSON text; the
 pair-model embedding is a nullable float32 BLOB, so garments captured before
-the backbone exists still rate via the color rules.
+the backbone exists still rate via the color rules. Garments carry an
+optional category (one of _CATEGORIES, else None) for the Outfit builder;
+pre-existing databases gain the column through init_db's idempotent
+migration.
 
 The data dir is `~/Library/Application Support/fitcheck`, overridable via
 FITCHECK_WARDROBE_DIR (the FITCHECK_* env convention from pose.py), read at
@@ -37,6 +40,7 @@ from fitcheck_ml import garment as garment_mod
 
 _DEFAULT_DATA_DIR = Path.home() / "Library" / "Application Support" / "fitcheck"
 _IMAGE_EXTS = ("jpg", "jpeg", "png")  # uploads are jpeg/png only (mirrors /rate)
+_CATEGORIES = ("top", "bottom", "shoes", "outerwear", "accessory")  # known garment kinds; anything else (or empty) stores None
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS garments (
@@ -50,7 +54,8 @@ CREATE TABLE IF NOT EXISTS garments (
     contrast REAL,
     color_count INTEGER,
     embedding BLOB,
-    created_at TEXT
+    created_at TEXT,
+    category TEXT
 )
 """
 
@@ -95,6 +100,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"],
         "label": row["label"],
+        "category": row["category"],
         "has_embedding": row["embedding"] is not None,
         "features": {
             "brightness": row["brightness"],
@@ -109,10 +115,19 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
 
 
 def init_db() -> None:
-    """Create the data dir, garments/, and the garments table. Idempotent."""
+    """Create the data dir, garments/, and the garments table. Idempotent.
+
+    A pre-existing database predates the category column: PRAGMA table_info
+    gates the ALTER, so fresh DBs (column from the schema) and old DBs
+    (column from the ALTER) both land here without data loss — the migration
+    that upgrades existing installs (Review Focus #3).
+    """
     (_data_dir() / "garments").mkdir(parents=True, exist_ok=True)
     with _connect() as db:
         db.execute(_SCHEMA)
+        cols = {row["name"] for row in db.execute("PRAGMA table_info(garments)")}
+        if "category" not in cols:
+            db.execute("ALTER TABLE garments ADD COLUMN category TEXT")
 
 
 def add_garment(
@@ -122,6 +137,7 @@ def add_garment(
     cutout_rgba: np.ndarray,
     features: dict,
     embedding: np.ndarray | None,
+    category: str | None = None,
 ) -> dict:
     """Store one captured garment; return the API row dict.
 
@@ -132,7 +148,8 @@ def add_garment(
     RGBA channel order. label=None falls back to the source filename stem.
     A source_name outside the jpeg/png contract raises ValueError — upload
     validation (4xx) is the endpoint's job (Task 3), this is the store's
-    own boundary check.
+    own boundary check. category is stored only when it is in _CATEGORIES;
+    anything else (or missing) lands as None.
     """
     init_db()
     src = Path(source_name)
@@ -144,7 +161,7 @@ def add_garment(
         cur = db.execute(
             "INSERT INTO garments (label, photo_path, cutout_path, palette, "
             "brightness, saturation, contrast, color_count, embedding, "
-            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 label if label is not None else src.stem,
                 None, None,
@@ -155,6 +172,7 @@ def add_garment(
                 int(features["color_count"]),
                 None if embedding is None else np.asarray(embedding, np.float32).tobytes(),
                 datetime.now(timezone.utc).isoformat(),
+                category if category in _CATEGORIES else None,
             ),
         )
         gid = cur.lastrowid
@@ -248,10 +266,13 @@ _NOT_FOUND = "garment not found"
 
 
 @router.post("/garments")
-async def upload_garment(image: UploadFile = File(...), label: str | None = Form(None)):
+async def upload_garment(image: UploadFile = File(...), label: str | None = Form(None),
+                         category: str | None = Form(None)):
     """Capture one garment photo into the wardrobe.
 
-    Multipart `image` (required) + optional `label` text field. Empty upload
+    Multipart `image` (required) + optional `label` and `category` text
+    fields (an unknown category is stored as None — the store normalizes,
+    so a bad value never 500s). Empty upload
     -> 400 "empty upload" (mirrors /rate); undecodable -> 400 "upload is not
     a valid image"; a missing filename -> 400 "upload must include a filename";
     a source name outside the jpeg/png contract raises in the store and maps
@@ -271,6 +292,7 @@ async def upload_garment(image: UploadFile = File(...), label: str | None = Form
         row = add_garment(
             label or None, image.filename, data,
             result["cutout_rgba"], result["features"], result["embedding"],
+            category=category,
         )
     except ValueError as exc:  # the store's jpeg/png contract
         raise HTTPException(status_code=400, detail=str(exc))
