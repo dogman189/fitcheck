@@ -7,7 +7,7 @@ wording polish is optional and never a dependency.
 
 from fitcheck_ml.cohesion import _is_vivid, _circular_hue_distance, _hue_deg
 
-ISSUES = ("color_clash", "low_contrast", "too_many_colors")
+ISSUES = ("color_clash", "low_contrast", "too_many_colors", "no_neutral", "vivid_clutter")
 
 _MAX_COLORS = 5          # color_count above this -> too_many_colors
 # Dark cohesive outfits are legitimately low-contrast (gate photo images(3):
@@ -28,6 +28,14 @@ _TEMPLATES = {
         "Add contrast — separate the pieces by brightness "
         "(e.g., a darker bottom against a lighter top)."
     ),
+    "no_neutral": (
+        "Bold colors with no neutral to anchor them — add white, "
+        "black, or denim somewhere."
+    ),
+    "vivid_clutter": (
+        "Three or more bold colors are competing — pick one hero "
+        "color and let the rest support it."
+    ),
 }
 
 _GENERIC_TIP = (
@@ -42,14 +50,19 @@ def detect_issues(features: dict) -> list:
     palette colors more than _CLASH_HUE degrees apart on the hue wheel. (The
     old mean-pair-score gate was unstable on worn photos — the model's scores
     there track background texture, not garments — so it is gone.)
+
+    no_neutral and vivid_clutter read the same vivid palette list: every
+    piece bold with nothing to anchor it, and four or more bold colors
+    competing at once. Neither moves the score.
     """
     issues = []
     if features.get("color_count", 0) > _MAX_COLORS:
         issues.append("too_many_colors")
     if features.get("contrast", 1.0) < _MIN_CONTRAST:
         issues.append("low_contrast")
-    saturated = [_hue_deg(rgb) for rgb in features.get("palette") or []
-                 if _is_vivid(rgb)]
+    palette = features.get("palette") or []
+    vivid = [rgb for rgb in palette if _is_vivid(rgb)]
+    saturated = [_hue_deg(rgb) for rgb in vivid]
     clash = any(
         _circular_hue_distance(saturated[i], saturated[j]) > _CLASH_HUE
         for i in range(len(saturated))
@@ -57,6 +70,14 @@ def detect_issues(features: dict) -> list:
     )
     if clash:
         issues.append("color_clash")
+    # Every piece vivid, nothing neutral to anchor the look.
+    if len(vivid) >= 2 and len(vivid) == len(palette):
+        issues.append("no_neutral")
+    # 4+ vivid colors compete; three stay cohesive — the analogous-palette
+    # contract (test_analogous_palette_does_not_clash) pins exactly that
+    # set, so the floor is four, not three.
+    if len(vivid) >= 4:
+        issues.append("vivid_clutter")
     return [i for i in ISSUES if i in issues]
 
 
