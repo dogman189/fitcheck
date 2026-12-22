@@ -55,6 +55,9 @@ a 0–10 rating + tips:
   selected garment has an embedding, the mean pairwise model score becomes
   the headline rating, with the weakest pair named first. No checkpoint →
   rules-only, day one.
+- **Outfit** — the same wardrobe grouped by garment category (top/bottom/
+  shoes/outerwear/accessory, or Unspecified): pick 2+ pieces → rating +
+  tips through the same combine path.
 
 Endpoints at a glance (all local, `127.0.0.1` only):
 
@@ -64,7 +67,7 @@ Endpoints at a glance (all local, `127.0.0.1` only):
 | `GET /history` | list rated outfits, newest first |
 | `GET /history/{id}/image` | stored photo bytes for a rated outfit |
 | `DELETE /history/{id}` | delete a journal entry (row + photo) |
-| `POST /garments` | add a garment (JPEG/PNG upload, optional label) |
+| `POST /garments` | add a garment (JPEG/PNG upload, optional label and category) |
 | `GET /garments` | list garments |
 | `GET /garments/{id}/image?kind=original\|cutout` | stored photo/cutout bytes |
 | `DELETE /garments/{id}` | delete a garment (row + both files) |

@@ -91,7 +91,7 @@ const PAGE_SCRIPT = `
   // --- static contract ------------------------------------------------------
   const byId = (id) => document.getElementById(id);
   const nav = byId("view-nav");
-  const btnIds = ["nav-rate", "nav-wardrobe", "nav-combine", "nav-history"];
+  const btnIds = ["nav-rate", "nav-wardrobe", "nav-combine", "nav-history", "nav-outfit"];
   const btns = btnIds.map(byId);
   const rateView = byId("view-rate");
   const historyView = byId("view-history");
@@ -102,12 +102,12 @@ const PAGE_SCRIPT = `
     !!nav &&
     btns.every((b) => b && nav.contains(b) && b.hasAttribute("aria-pressed") && b.hasAttribute("data-view"));
   // Append-only pin: the nav buttons in DOM order are the three originals
-  // first, history after — the pre-existing smokes pin the originals by
-  // id, so a reorder would break them.
+  // first, history then outfit after — the pre-existing smokes pin the
+  // originals by id, so a reorder would break them.
   const navOrder = nav.querySelectorAll("button").length === btnIds.length &&
     Array.from(nav.querySelectorAll("button")).every((b, i) => b.id === btnIds[i]);
   push(
-    "the four nav buttons exist inside #view-nav, originals first, with aria-pressed and data-view",
+    "the five nav buttons exist inside #view-nav, originals first, with aria-pressed and data-view",
     haveNav && navOrder,
     haveNav ? (navOrder ? "" : "nav button order changed — the original three must keep their positions") : "#view-nav or a nav button is missing"
   );
@@ -117,7 +117,8 @@ const PAGE_SCRIPT = `
       btns[0].getAttribute("aria-pressed") === "true" &&
       btns[1].getAttribute("aria-pressed") === "false" &&
       btns[2].getAttribute("aria-pressed") === "false" &&
-      btns[3].getAttribute("aria-pressed") === "false"
+      btns[3].getAttribute("aria-pressed") === "false" &&
+      btns[4].getAttribute("aria-pressed") === "false"
   );
   push(
     "history view starts hidden; rate is shown",

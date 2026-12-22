@@ -185,18 +185,20 @@ const viewSections = {
   wardrobe: document.getElementById("view-wardrobe"),
   combine: document.getElementById("view-combine"),
   history: document.getElementById("view-history"),
+  outfit: document.getElementById("view-outfit"),
 };
 const viewButtons = {
   rate: document.getElementById("nav-rate"),
   wardrobe: document.getElementById("nav-wardrobe"),
   combine: document.getElementById("nav-combine"),
   history: document.getElementById("nav-history"),
+  outfit: document.getElementById("nav-outfit"),
 };
 // A loader runs when its view is switched to, so the view never shows stale
 // data on arrival (the wardrobe list loads; Combine reloads it into
 // checkboxes so the selection can never outlive the garments it names;
-// History reloads the journal).
-const viewLoaders = { wardrobe: loadGarments, combine: loadCombineItems, history: loadHistory };
+// History reloads the journal; Outfit reloads it grouped by category).
+const viewLoaders = { wardrobe: loadGarments, combine: loadCombineItems, history: loadHistory, outfit: loadOutfitItems };
 
 function switchView(name) {
   const section = viewSections[name];
@@ -222,6 +224,7 @@ const garmentEmpty = document.getElementById("garment-empty");
 const addGarmentBtn = document.getElementById("add-garment");
 const garmentInput = document.getElementById("garment-input");
 const garmentLabel = document.getElementById("garment-label");
+const garmentCategory = document.getElementById("garment-category");
 
 let wardrobeBusy = false;
 let thumbGen = 0;
@@ -293,7 +296,16 @@ function renderGarments(items) {
     removeBtn.className = "garment-remove";
     removeBtn.textContent = "Remove";
     removeBtn.addEventListener("click", () => deleteGarment(item));
-    card.append(thumb, noPreview, labelEl, removeBtn);
+    card.append(thumb, noPreview, labelEl);
+    // The category chip rides under the label only when the garment carries
+    // one — the exception gets the chip, the default gets nothing.
+    if (item.category) {
+      const chip = document.createElement("span");
+      chip.className = "garment-chip";
+      chip.textContent = item.category;
+      card.appendChild(chip);
+    }
+    card.appendChild(removeBtn);
     garmentGrid.appendChild(card);
     loadThumb(`http://127.0.0.1:${port}/garments/${item.id}/image?kind=cutout`, thumb, noPreview, gen);
   }
@@ -335,6 +347,10 @@ async function addGarment(file) {
   form.append("image", file);
   const label = garmentLabel.value.trim();
   if (label) form.append("label", label);
+  // The toolbar selector rides along when set (the store normalizes unknown
+  // values to None, so a stale value never breaks the add).
+  const category = garmentCategory.value;
+  if (category) form.append("category", category);
   setStatus("Capturing garment photo…");
   statusEl.classList.add("busy"); // pulse while capture runs (same pattern as /rate)
   try {
@@ -494,6 +510,17 @@ const combineLabelEl = document.getElementById("combine-rating-label");
 const combineSuggestions = document.getElementById("combine-suggestions");
 const combineNote = document.getElementById("combine-note");
 
+// The element bundle renderRatingResult paints into — Combine's and the
+// Outfit view's, same shape, so one renderer serves both.
+const combineEls = {
+  ringFill: combineRingFill,
+  ratingEl: combineRatingEl,
+  labelEl: combineLabelEl,
+  suggestionsEl: combineSuggestions,
+  noteEl: combineNote,
+  resultEl: combineResult,
+};
+
 let combineBusy = false;
 // The selection lives as a Set of garment ids, rebuilt from the checked
 // boxes on every change. Exposed globally for the smoke harness to pin,
@@ -631,23 +658,210 @@ async function rateCombine() {
   }
 }
 
-// Renders one /combine payload: ring + verdict, suggestions, and the engine
-// note under the tips when present (a null note stays hidden). Pure DOM —
-// the caller owns the status line, the same split renderRating/rateFile use.
-function renderCombineResult(payload) {
-  renderRing(combineRingFill, payload.rating);
-  combineRatingEl.textContent = String(payload.rating);
-  combineLabelEl.textContent = ratingLabel(payload.rating);
-  combineSuggestions.textContent = "";
+// Renders one rating payload — a /rate or /combine answer — into a view's
+// element bundle: ring + verdict, suggestions, and the engine note under
+// the tips when present (a null note stays hidden). Pure DOM — the caller
+// owns the status line, the same split renderRating/rateFile use. Combine
+// and Outfit share it; each view passes its own element bundle.
+function renderRatingResult(payload, els) {
+  renderRing(els.ringFill, payload.rating);
+  els.ratingEl.textContent = String(payload.rating);
+  els.labelEl.textContent = ratingLabel(payload.rating);
+  els.suggestionsEl.textContent = "";
   for (const tip of payload.suggestions) {
     const li = document.createElement("li");
     li.textContent = tip;
-    combineSuggestions.appendChild(li);
+    els.suggestionsEl.appendChild(li);
   }
-  combineNote.hidden = !payload.note;
-  if (payload.note) combineNote.textContent = payload.note;
-  combineResult.hidden = false;
+  els.noteEl.hidden = !payload.note;
+  if (payload.note) els.noteEl.textContent = payload.note;
+  els.resultEl.hidden = false;
+}
+
+function renderCombineResult(payload) {
+  renderRatingResult(payload, combineEls);
 }
 window.renderCombineResult = renderCombineResult;
 
 combineRateBtn.addEventListener("click", rateCombine);
+
+// --- outfit ------------------------------------------------------------------
+// The Outfit view groups the wardrobe by category and rates a selection
+// through the same /combine path — no rating endpoint of its own, and the
+// selection is never journaled (History journals worn photos only).
+const OUTFIT_CATEGORIES = ["top", "bottom", "shoes", "outerwear", "accessory"];
+const outfitRows = document.getElementById("outfit-rows");
+const outfitEmpty = document.getElementById("outfit-empty");
+const outfitRateBtn = document.getElementById("outfit-rate");
+const outfitResult = document.getElementById("outfit-result");
+const outfitRingFill = document.getElementById("outfit-ring-fill");
+const outfitRatingEl = document.getElementById("outfit-rating-value");
+const outfitLabelEl = document.getElementById("outfit-rating-label");
+const outfitSuggestions = document.getElementById("outfit-suggestions");
+const outfitNote = document.getElementById("outfit-note");
+
+const outfitEls = {
+  ringFill: outfitRingFill,
+  ratingEl: outfitRatingEl,
+  labelEl: outfitLabelEl,
+  suggestionsEl: outfitSuggestions,
+  noteEl: outfitNote,
+  resultEl: outfitResult,
+};
+
+let outfitBusy = false;
+// The selection lives as a Set of garment ids, rebuilt from the checked
+// boxes on every change — the combine pattern, across the category groups.
+const outfitSelection = new Set();
+window.outfitSelection = outfitSelection;
+
+async function loadOutfitItems() {
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  setStatus("Loading your wardrobe…");
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/garments`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderOutfitRows(b.items);
+    const n = b.items.length;
+    setStatus(
+      n === 0
+        ? "No garments yet — add one in the Wardrobe view first."
+        : `Your wardrobe holds ${n} ${n === 1 ? "garment" : "garments"} — select at least 2 to rate.`
+    );
+  } catch (err) {
+    setStatus(`Could not load the wardrobe: ${cappedDetail(err.message)} — try again.`, true);
+  }
+}
+
+function renderOutfitRows(items) {
+  outfitSelection.clear();
+  // Same thumbnail lifecycle as renderGarments/renderCombineItems: bump the
+  // generation and revoke the last render's URLs, so in-flight fetches from
+  // a previous render land nowhere.
+  thumbGen += 1;
+  const gen = thumbGen;
+  for (const url of thumbUrls) URL.revokeObjectURL(url);
+  thumbUrls.length = 0;
+  outfitRows.replaceChildren();
+  outfitEmpty.hidden = items.length > 0;
+  // Group by category in the fixed order; category-less garments land in
+  // "Other". Empty groups are omitted; a full empty view keeps the
+  // whole-view empty state.
+  const groups = new Map();
+  for (const item of items) {
+    const key = item.category || null;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  for (const cat of [...OUTFIT_CATEGORIES, null]) {
+    const group = groups.get(cat);
+    if (!group || group.length === 0) continue;
+    const heading = document.createElement("h3");
+    heading.className = "outfit-heading";
+    heading.textContent = cat || "Other";
+    const grid = document.createElement("div");
+    grid.className = "garment-grid";
+    for (const item of group) {
+      // The tile mirrors the combine tile: a <label> wrapping thumb +
+      // label + checkbox, so clicking anywhere on it toggles the selection.
+      const card = document.createElement("label");
+      card.className = "garment-card combine-item";
+      card.dataset.garmentId = item.id;
+      const thumb = document.createElement("img");
+      thumb.className = "garment-thumb";
+      // Decorative: the wrapping label already names the checkbox, so an alt
+      // here would only duplicate it in the accessible name.
+      thumb.alt = "";
+      thumb.hidden = true; // until the blob lands; a src-less img paints a broken icon
+      const noPreview = document.createElement("p");
+      noPreview.className = "garment-no-preview";
+      noPreview.textContent = "preview unavailable";
+      noPreview.hidden = true;
+      const labelEl = document.createElement("p");
+      labelEl.className = "garment-label";
+      labelEl.textContent = item.label || `garment ${item.id}`;
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.dataset.garmentId = item.id;
+      box.addEventListener("change", updateOutfitSelection);
+      card.append(thumb, noPreview, labelEl, box);
+      grid.appendChild(card);
+      loadThumb(`http://127.0.0.1:${port}/garments/${item.id}/image?kind=cutout`, thumb, noPreview, gen);
+    }
+    outfitRows.append(heading, grid);
+  }
+  updateOutfitButton();
+}
+
+function updateOutfitButton() {
+  outfitRateBtn.disabled = outfitSelection.size < 2;
+}
+
+// Every checkbox change re-reads the checked boxes into the Set, flips the
+// button, and keeps the status line current — the same announcement
+// discipline the combine view uses: every selection state is announced,
+// never silent.
+function updateOutfitSelection() {
+  outfitSelection.clear();
+  for (const box of outfitRows.querySelectorAll('input[type="checkbox"]:checked')) {
+    outfitSelection.add(Number(box.dataset.garmentId));
+  }
+  updateOutfitButton();
+  const n = outfitSelection.size;
+  if (n >= 2) {
+    setStatus(`${n} garments selected — ready to rate.`);
+  } else {
+    setStatus("Select at least 2 garments.", true);
+  }
+}
+
+// The rating gate is the handler itself, not just the disabled button
+// (Review Focus #5, UI side): below 2 garments it warns and makes no
+// request, whatever the button's state.
+async function rateOutfit() {
+  if (outfitBusy) return;
+  if (outfitSelection.size < 2) {
+    setStatus("Select at least 2 garments.", true);
+    return;
+  }
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  outfitBusy = true;
+  setStatus("Rating your outfit…");
+  statusEl.classList.add("busy"); // pulse while the engine is thinking (same pattern as /rate)
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/combine`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [...outfitSelection] }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderRatingResult(b, outfitEls);
+    // The rating is the app's primary output; it rides the status line so
+    // screen readers announce it (same reasoning as the /rate path).
+    setStatus(`Rated ${b.rating}/10. ${ratingLabel(b.rating)} Rate another outfit whenever you like.`);
+  } catch (err) {
+    outfitResult.hidden = true;
+    // Same capping the rate path applies: the detail can carry the
+    // backend's multi-line stderr tail.
+    setStatus(`Could not rate the outfit: ${cappedDetail(err.message)} — try again.`, true);
+  } finally {
+    statusEl.classList.remove("busy");
+    outfitBusy = false;
+  }
+}
+
+outfitRateBtn.addEventListener("click", rateOutfit);
