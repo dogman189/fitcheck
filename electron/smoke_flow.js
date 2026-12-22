@@ -17,7 +17,12 @@
 // Usage: cd electron && ./node_modules/.bin/electron smoke_flow.js
 // (exit 0 = all checks pass, 1 = at least one failure)
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
+
+// renderer.js pulls the backend's state when the page boots; this harness
+// runs no backend, so answer "pending" (the fake port relay below is what
+// opens the gate the checks exercise).
+ipcMain.handle("backend-state", () => ({ status: "pending" }));
 const path = require("path");
 
 const PAGE = path.join(__dirname, "renderer", "index.html");
@@ -101,11 +106,14 @@ const PAGE_SCRIPT = `
   // Detection accepts either state: the relay may have landed before this
   // script started (status already says Ready) or arrive during the poll.
   // Looking only for "Ready" later in the script would race with the copy
-  // checks below, which overwrite the status line.
+  // checks below, which overwrite the status line. Compare the TRIMMED
+  // text: the status markup wraps its sentence in source whitespace, so a
+  // raw !== STARTUP is true from the first iteration and the check goes
+  // vacuous (smoke_combine.js hit the same comparison as a flake).
   const STARTUP = "Starting the rating engine…";
   let ready = false;
   for (let i = 0; i < 100 && !ready; i++) {
-    ready = /Ready/.test(status.textContent) || status.textContent !== STARTUP;
+    ready = status.textContent.trim() !== STARTUP;
     if (!ready) await new Promise((r) => setTimeout(r, 20));
   }
   push("backend-ready relay opens the rating gate", ready, ready ? "" : "status never changed from the startup message within 2s");
@@ -138,6 +146,17 @@ const PAGE_SCRIPT = `
     push(
       "success reveals the result panel with every suggestion",
       result.hidden === false && suggestions.querySelectorAll("li").length === 2
+    );
+
+    // The stale cue goes with the photo: once the preview is up, the hint
+    // text and the button that named it are both gone. The zone itself
+    // still opens the picker, so the next photo is one click or one drop
+    // away. Computed display, not just the attribute: author CSS must not
+    // override [hidden] (the trap smoke_drop.js pins for #preview).
+    push(
+      "preview hides the choose-a-file button",
+      btn.hidden === true && getComputedStyle(btn).display === "none",
+      "hidden: " + btn.hidden + ", display: " + getComputedStyle(btn).display
     );
 
     // --- Failure is capped and actionable --------------------------------

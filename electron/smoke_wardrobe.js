@@ -22,7 +22,12 @@
 // Usage: cd electron && ./node_modules/.bin/electron smoke_wardrobe.js
 // (exit 0 = all checks pass, 1 = at least one failure)
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
+
+// renderer.js pulls the backend's state when the page boots; this harness
+// runs no backend, so answer "pending" (the gate stays closed unless the
+// harness relays a fake port itself).
+ipcMain.handle("backend-state", () => ({ status: "pending" }));
 const path = require("path");
 
 const PAGE = path.join(__dirname, "renderer", "index.html");
@@ -67,9 +72,11 @@ const PAGE_SCRIPT = `
   // Wait for the relayed fake port (the IPC may land before or just after
   // this script starts; smoke_flow handles the same race). Without it the
   // wardrobe gate stops at "not ready" and every flow check would fail.
+  // Compare trimmed: the markup wraps the sentence in source whitespace,
+  // so a raw !== STARTUP would be true from the first iteration.
   let ready = false;
   for (let i = 0; i < 100 && !ready; i++) {
-    ready = status.textContent !== STARTUP;
+    ready = status.textContent.trim() !== STARTUP;
     if (!ready) await new Promise((r) => setTimeout(r, 20));
   }
   push(

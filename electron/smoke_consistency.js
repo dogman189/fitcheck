@@ -5,7 +5,12 @@
 // Usage: cd electron && ./node_modules/.bin/electron smoke_consistency.js
 // (exit 0 = all checks pass, 1 = at least one failure)
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
+
+// renderer.js pulls the backend's state when the page boots; this harness
+// runs no backend, so answer "pending" (the gate stays closed unless the
+// harness relays a fake port itself).
+ipcMain.handle("backend-state", () => ({ status: "pending" }));
 const path = require("path");
 
 const PAGE = path.join(__dirname, "renderer", "index.html");

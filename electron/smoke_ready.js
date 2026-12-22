@@ -34,5 +34,11 @@ watchBackendReady(child, (port) => {
   clearTimeout(timer);
   console.log(`ok: backend ready on port ${port}`);
   child.kill("SIGTERM");
-  setTimeout(() => process.exit(0), 1000);
+  // Wait for the child to actually exit before leaving: a flat exit here
+  // orphans it (it keeps a port and its model weights in memory).
+  child.on("exit", () => process.exit(0));
+  setTimeout(() => {
+    console.error("FAIL: backend did not exit within 5s of SIGTERM");
+    process.exit(1);
+  }, 5000);
 });

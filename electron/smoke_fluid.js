@@ -13,7 +13,12 @@
 // Usage: cd electron && ./node_modules/.bin/electron smoke_fluid.js
 // (exit 0 = all checks pass, 1 = at least one failure)
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
+
+// renderer.js pulls the backend's state when the page boots; this harness
+// runs no backend, so answer "pending" (the gate stays closed unless the
+// harness relays a fake port itself).
+ipcMain.handle("backend-state", () => ({ status: "pending" }));
 const path = require("path");
 const fs = require("fs");
 
@@ -71,28 +76,39 @@ const SIZES = [
 ];
 
 // A photo rendered in the rated state (result panel visible, so the dropzone
-// has shrunk): the preview image must stay inside the dropzone's content box
-// at a skinny tall window — where the dropzone is narrow but the preview's
-// height cap is tall — and at the default window. Square aspect: its rendered
-// width is min(160px, height cap), so it hits the width cap on tall windows.
-const PHOTO_SVG =
+// hugs it) and again with the result hidden (rating pending): the preview
+// image must stay inside the dropzone's content box, the snug frame must
+// hold at a skinny tall window — where the preview's height cap is tall —
+// and at the default window, and the pending box must center in the panel.
+// Square and portrait aspects: square is width-cap-bound on tall windows
+// (the case a % width cap derailed flex content sizing in), portrait is
+// height-cap-bound.
+const photoSvg = (w, h) =>
   "data:image/svg+xml," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#808080"/></svg>'
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#808080"/></svg>`
   );
+const PHOTOS = [
+  { name: "square", src: photoSvg(400, 400) },
+  { name: "portrait", src: photoSvg(300, 533) },
+];
 const PHOTO_SIZES = [
   { name: "skinny tall", width: 560, height: 1200 },
   { name: "default", width: 760, height: 600 },
 ];
 
 // Inside the page: show the preview with a real image and the result panel
-// (the rated state), then report the image's right edge vs the dropzone's
-// content-box right edge. Resolves when the image finishes loading.
+// (the rated state), then report the image's edges vs the dropzone's
+// content-box edges and how snugly the border box wraps the photo. Then
+// hide the result (rating pending: photo in, no rating yet) and report the
+// same plus where the zone sits in the panel. Resolves when the image
+// finishes loading.
 const PHOTO_MEASURE = `
 (photoSrc) => {
   const preview = document.getElementById("preview");
   const dropzone = document.getElementById("dropzone");
   const result = document.getElementById("result");
+  const panel = document.querySelector(".panel");
   preview.hidden = false;
   preview.src = photoSrc;
   result.hidden = false; // rated state: dropzone and result side by side
@@ -101,12 +117,29 @@ const PHOTO_MEASURE = `
       const p = preview.getBoundingClientRect();
       const d = dropzone.getBoundingClientRect();
       const cs = getComputedStyle(dropzone);
-      resolve({
+      const rated = {
         previewWidth: p.width,
+        previewHeight: p.height,
         previewRight: p.right,
+        previewBottom: p.bottom,
         zoneContentRight: d.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
-        windowRight: window.innerWidth,
-      });
+        zoneContentBottom: d.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth),
+        zoneWidth: d.width,
+        zoneHeight: d.height,
+      };
+      result.hidden = true; // pending state: the snug zone sits alone
+      const dz = dropzone.getBoundingClientRect();
+      const pz = preview.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      const pending = {
+        previewWidth: pz.width,
+        previewHeight: pz.height,
+        zoneWidth: dz.width,
+        zoneHeight: dz.height,
+        centerOffset: Math.abs((dz.left + dz.right) / 2 - (pr.left + pr.right) / 2),
+      };
+      result.hidden = false; // leave the rated state as found
+      resolve({ rated, pending });
     };
   });
 }
@@ -261,25 +294,55 @@ app.whenReady().then(async () => {
   for (const size of PHOTO_SIZES) {
     win.setContentSize(size.width, size.height);
     const resized = await waitForViewport(win, size.width, size.height);
-    const at = `${size.name} ${size.width}x${size.height}`;
     report(
-      `viewport resized to photo ${at}`,
+      `viewport resized to photo ${size.name} ${size.width}x${size.height}`,
       resized,
       resized ? "" : `page viewport never reached ${size.width}x${size.height}`
     );
 
-    const pm = await win.webContents.executeJavaScript(
-      `(${PHOTO_MEASURE})(${JSON.stringify(PHOTO_SVG)})`
-    );
+    for (const photo of PHOTOS) {
+      const at = `${size.name} ${size.width}x${size.height} ${photo.name}`;
+      const pm = await win.webContents.executeJavaScript(
+        `(${PHOTO_MEASURE})(${JSON.stringify(photo.src)})`
+      );
 
-    const inZone = pm.previewRight <= pm.zoneContentRight + 1;
-    report(
-      `photo stays inside the dropzone at ${at}`,
-      inZone,
-      inZone
-        ? ""
-        : `photo right edge is ${Math.round(pm.previewRight)}px, dropzone content ends at ${Math.round(pm.zoneContentRight)}px (photo is ${Math.round(pm.previewWidth)}px wide)`
-    );
+      const inZone =
+        pm.rated.previewRight <= pm.rated.zoneContentRight + 1 &&
+        pm.rated.previewBottom <= pm.rated.zoneContentBottom + 1;
+      report(
+        `photo stays inside the dropzone at ${at}`,
+        inZone,
+        inZone
+          ? ""
+          : `photo escaped the content box: photo ${Math.round(pm.rated.previewWidth)}x${Math.round(pm.rated.previewHeight)}, content ends at ${Math.round(pm.rated.zoneContentRight)}px right / ${Math.round(pm.rated.zoneContentBottom)}px bottom`
+      );
+
+      // The frame hugs the photo: only the border and a hairline of padding
+      // separate border box from photo, in both the rated and pending states.
+      // A stretched empty box around a capped preview fails this.
+      const snugOf = (s) => {
+        const w = s.zoneWidth - s.previewWidth;
+        const h = s.zoneHeight - s.previewHeight;
+        return w >= 0 && w <= 14 && h >= 0 && h <= 14;
+      };
+      const snug = snugOf(pm.rated) && snugOf(pm.pending);
+      report(
+        `photo box hugs the photo at ${at}`,
+        snug,
+        snug
+          ? ""
+          : `rated zone ${Math.round(pm.rated.zoneWidth)}x${Math.round(pm.rated.zoneHeight)} around a ${Math.round(pm.rated.previewWidth)}x${Math.round(pm.rated.previewHeight)} photo`
+      );
+
+      const centered = pm.pending.centerOffset <= 2;
+      report(
+        `pending photo box centers in the panel at ${at}`,
+        centered,
+        centered
+          ? ""
+          : `zone center is ${Math.round(pm.pending.centerOffset)}px off the panel center`
+      );
+    }
   }
 
   // The floor lives in main.js (this harness builds its own window, so it

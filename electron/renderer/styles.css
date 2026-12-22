@@ -305,6 +305,34 @@ h1 {
   cursor: pointer;
 }
 
+/* Photo landed: the dashed frame hugs the image instead of floating it in
+   a stretched empty box. Keyed off the preview's hidden attribute — the
+   same state the renderer toggles — so styling follows the DOM with no
+   second source of truth to keep in sync. */
+#dropzone:has(#preview:not([hidden])) {
+  flex: 0 1 auto; /* size to the photo, not the row */
+  min-width: 0; /* the 180px floor would leave slack around a photo */
+  align-self: center; /* don't stretch to the result card's height */
+  margin: 0 auto; /* centered alone while the rating is pending */
+  padding: 4px; /* hairline between border and photo */
+}
+
+/* Fixed width cap in the snug state. With the idle rule's % cap, Chromium's
+   flex content sizing misreads a width-cap-bound photo's height cap as its
+   width contribution — the frame came out 80px too wide on tall windows.
+   The snug frame never shrinks below the photo (no shrink pressure at the
+   window floor), so the % cap's guard is not needed here. */
+#dropzone:has(#preview:not([hidden])) #preview {
+  max-width: 160px;
+}
+
+/* The idle label (hint + button) is replaced by the photo, and its
+   margin would otherwise leave a strip of dead space inside the snug
+   frame. Hidden by the same attribute, so there is no second state. */
+#dropzone:has(#preview:not([hidden])) .drop-label {
+  display: none;
+}
+
 .dropzone.hover {
   border-color: var(--accent);
 }

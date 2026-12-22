@@ -9,6 +9,8 @@ files:
   - main.js
   - preload.js
   - backend_stream.js
+  - backend_lifecycle.js
+  - backend_relay.js
   - renderer/**/*
 extraResources:
   - from: ../packaging/dist/fitcheck-backend

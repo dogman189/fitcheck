@@ -5,6 +5,7 @@
 
 const statusEl = document.getElementById("status");
 const dropzone = document.getElementById("dropzone");
+const dropHint = document.getElementById("drop-hint");
 const fileInput = document.getElementById("file-input");
 const pickBtn = document.getElementById("pick");
 const preview = document.getElementById("preview");
@@ -64,6 +65,21 @@ window.fitcheck.onBackendError((msg) => {
   setStatus(`Rating engine unavailable: ${msg}`, true);
 });
 
+// The backend can announce readiness before this script runs (slow page
+// load): the one-shot push is lost in that window, and the app would sit
+// on "Starting…" forever with a healthy engine behind it. Ask the main
+// process for the current state on boot; the listeners above still catch
+// anything that arrives later.
+window.fitcheck.backendState().then((state) => {
+  if (state.status === "ready") {
+    port = state.port;
+    setStatus("Ready. Drop a photo of your outfit.");
+  } else if (state.status === "error") {
+    port = null;
+    setStatus(`Rating engine unavailable: ${state.message}`, true);
+  }
+});
+
 async function rateFile(file) {
   if (!file || busy) return;
 
@@ -80,6 +96,12 @@ async function rateFile(file) {
   setStatus("Rating your outfit…");
   preview.src = URL.createObjectURL(file);
   preview.hidden = false;
+  // The photo is in the zone now: the "drag & drop a photo" cue beside it is
+  // stale, so it goes — and with it the button that named the cue's other
+  // half. The zone itself still opens the picker, so the next photo is one
+  // click or one drop away.
+  dropHint.hidden = true;
+  pickBtn.hidden = true;
 
   const form = new FormData();
   form.append("image", file);
