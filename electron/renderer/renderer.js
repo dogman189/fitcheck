@@ -184,16 +184,19 @@ const viewSections = {
   rate: document.getElementById("view-rate"),
   wardrobe: document.getElementById("view-wardrobe"),
   combine: document.getElementById("view-combine"),
+  history: document.getElementById("view-history"),
 };
 const viewButtons = {
   rate: document.getElementById("nav-rate"),
   wardrobe: document.getElementById("nav-wardrobe"),
   combine: document.getElementById("nav-combine"),
+  history: document.getElementById("nav-history"),
 };
 // A loader runs when its view is switched to, so the view never shows stale
 // data on arrival (the wardrobe list loads; Combine reloads it into
-// checkboxes so the selection can never outlive the garments it names).
-const viewLoaders = { wardrobe: loadGarments, combine: loadCombineItems };
+// checkboxes so the selection can never outlive the garments it names;
+// History reloads the journal).
+const viewLoaders = { wardrobe: loadGarments, combine: loadCombineItems, history: loadHistory };
 
 function switchView(name) {
   const section = viewSections[name];
@@ -292,24 +295,25 @@ function renderGarments(items) {
     removeBtn.addEventListener("click", () => deleteGarment(item));
     card.append(thumb, noPreview, labelEl, removeBtn);
     garmentGrid.appendChild(card);
-    loadThumb(item.id, thumb, noPreview, gen);
+    loadThumb(`http://127.0.0.1:${port}/garments/${item.id}/image?kind=cutout`, thumb, noPreview, gen);
   }
 }
 
 // Thumbnails go through fetch -> blob -> object URL: CSP's img-src is 'self'
-// and blob:, so a direct http://127.0.0.1 src would be blocked.
-async function loadThumb(id, imgEl, noPreviewEl, gen) {
+// and blob:, so a direct http://127.0.0.1 src would be blocked. The first
+// argument is the full endpoint URL — each view builds its own.
+async function loadThumb(url, imgEl, noPreviewEl, gen) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/garments/${id}/image?kind=cutout`);
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(blob);
     if (gen !== thumbGen) {
-      URL.revokeObjectURL(url); // a newer render replaced this card
+      URL.revokeObjectURL(blobUrl); // a newer render replaced this card
       return;
     }
-    thumbUrls.push(url);
-    imgEl.src = url;
+    thumbUrls.push(blobUrl);
+    imgEl.src = blobUrl;
     imgEl.hidden = false;
   } catch {
     if (gen === thumbGen) noPreviewEl.hidden = false;
@@ -378,6 +382,106 @@ async function deleteGarment(item) {
 
 addGarmentBtn.addEventListener("click", () => garmentInput.click());
 garmentInput.addEventListener("change", () => addGarment(garmentInput.files[0]));
+
+// --- history ------------------------------------------------------------------
+const historyGrid = document.getElementById("history-grid");
+const historyEmpty = document.getElementById("history-empty");
+
+async function loadHistory() {
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  setStatus("Loading your journal…");
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/history`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    const b = await res.json();
+    renderHistory(b.items);
+    const n = b.items.length;
+    setStatus(
+      n === 0
+        ? "Your journal is empty — rate a photo to start."
+        : `Your journal holds ${n} ${n === 1 ? "rated outfit" : "rated outfits"}. Remove any time.`
+    );
+  } catch (err) {
+    setStatus(`Could not load the history: ${cappedDetail(err.message)} — try again.`, true);
+  }
+}
+
+function renderHistory(items) {
+  // Same thumbnail lifecycle as renderGarments/renderCombineItems: bump the
+  // generation and revoke the last render's URLs, so in-flight fetches from
+  // a previous render land nowhere.
+  thumbGen += 1;
+  const gen = thumbGen;
+  for (const url of thumbUrls) URL.revokeObjectURL(url);
+  thumbUrls.length = 0;
+  historyGrid.replaceChildren();
+  historyEmpty.hidden = items.length > 0;
+  for (const item of items) {
+    // The card mirrors the wardrobe's garment-card anatomy — photo, rating,
+    // date, tips, remove — with the rating and date sharing one meta row.
+    const card = document.createElement("div");
+    card.className = "garment-card";
+    card.dataset.historyId = item.id;
+    const thumb = document.createElement("img");
+    thumb.className = "garment-thumb";
+    thumb.alt = `Outfit rated ${item.rating}/10`;
+    thumb.hidden = true; // until the blob lands; a src-less img paints a broken icon
+    const noPreview = document.createElement("p");
+    noPreview.className = "garment-no-preview";
+    noPreview.textContent = "preview unavailable";
+    noPreview.hidden = true;
+    const meta = document.createElement("p");
+    meta.className = "history-meta";
+    meta.textContent = `${item.rating}/10 · ${new Date(item.created_at).toLocaleDateString()}`;
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "garment-remove";
+    removeBtn.textContent = "Remove";
+    removeBtn.addEventListener("click", () => deleteHistoryEntry(item));
+    card.append(thumb, noPreview, meta);
+    // Tips ride the same muted treatment: one short line each, in order.
+    for (const tip of item.suggestions) {
+      const tipEl = document.createElement("p");
+      tipEl.className = "history-meta";
+      tipEl.textContent = tip;
+      card.appendChild(tipEl);
+    }
+    card.appendChild(removeBtn);
+    historyGrid.appendChild(card);
+    loadThumb(`http://127.0.0.1:${port}/history/${item.id}/image`, thumb, noPreview, gen);
+  }
+}
+
+async function deleteHistoryEntry(item) {
+  if (wardrobeBusy) return;
+  if (port === null) {
+    engineNotReady();
+    return;
+  }
+  const name = `outfit rated ${item.rating}/10`;
+  if (!confirm(`Remove the ${name} from your journal?`)) return;
+  wardrobeBusy = true;
+  setStatus(`Removing the ${name}…`);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/history/${item.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error((body && body.detail) || `HTTP ${res.status}`);
+    }
+    await loadHistory();
+    setStatus(`Removed the ${name} from your journal.`);
+  } catch (err) {
+    setStatus(`Could not remove the ${name}: ${cappedDetail(err.message)} — try again.`, true);
+  } finally {
+    wardrobeBusy = false;
+  }
+}
 
 // --- combine ------------------------------------------------------------------
 const combineItems = document.getElementById("combine-items");
@@ -459,7 +563,7 @@ function renderCombineItems(items) {
     box.addEventListener("change", updateCombineSelection);
     card.append(thumb, noPreview, labelEl, box);
     combineItems.appendChild(card);
-    loadThumb(item.id, thumb, noPreview, gen);
+    loadThumb(`http://127.0.0.1:${port}/garments/${item.id}/image?kind=cutout`, thumb, noPreview, gen);
   }
   updateCombineButton();
 }

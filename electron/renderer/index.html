@@ -38,6 +38,7 @@
         <button id="nav-rate" data-view="rate" type="button" aria-pressed="true">Rate photo</button>
         <button id="nav-wardrobe" data-view="wardrobe" type="button" aria-pressed="false">Wardrobe</button>
         <button id="nav-combine" data-view="combine" type="button" aria-pressed="false">Combine</button>
+        <button id="nav-history" data-view="history" type="button" aria-pressed="false">History</button>
       </nav>
 
       <p id="status" class="status" role="status">
@@ -118,6 +119,13 @@
           <ul id="combine-suggestions" class="suggestions"></ul>
           <p id="combine-note" class="combine-note" hidden></p>
         </section>
+      </section>
+
+      <section id="view-history" class="wardrobe-view" hidden>
+        <div id="history-grid" class="garment-grid"></div>
+        <p id="history-empty" class="garment-empty" hidden>
+          No rated outfits yet — rate a photo to start your journal.
+        </p>
       </section>
 
       <footer class="privacy">Your photo stays on this machine.</footer>
