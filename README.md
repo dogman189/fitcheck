@@ -11,6 +11,8 @@ together?") plus 2–3 improvement tips.
   never leave your computer** — they are only ever sent to the local backend.
 - Tips come from a deterministic template bank — no LLM, no internet at
   runtime.
+- **A local journal** — every rated photo is stored on your machine and
+  browsable/prunable in the History view.
 
 ## How it works
 
@@ -59,6 +61,9 @@ Endpoints at a glance (all local, `127.0.0.1` only):
 | Endpoint | Does |
 | --- | --- |
 | `POST /rate` | worn-photo rating (unchanged) |
+| `GET /history` | list rated outfits, newest first |
+| `GET /history/{id}/image` | stored photo bytes for a rated outfit |
+| `DELETE /history/{id}` | delete a journal entry (row + photo) |
 | `POST /garments` | add a garment (JPEG/PNG upload, optional label) |
 | `GET /garments` | list garments |
 | `GET /garments/{id}/image?kind=original\|cutout` | stored photo/cutout bytes |

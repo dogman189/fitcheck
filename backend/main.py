@@ -12,7 +12,7 @@ runtime path (its scores on worn photos track background texture, not garments
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import suggestions
+from backend import history, suggestions
 from backend.images import decode_image
 from backend.wardrobe import router
 from fitcheck_ml import bands as bands_mod, cohesion, features, pose, rating
@@ -35,7 +35,9 @@ app.add_middleware(
 )
 
 # Wardrobe capture/list/delete/image/reembed routes live in backend.wardrobe.
+# History journal routes (list/image/delete) live in backend.history.
 app.include_router(router)
+app.include_router(history.router)
 
 
 def run_pipeline(image_bytes: bytes) -> dict:
@@ -63,12 +65,21 @@ async def rate(image: UploadFile = File(...)):
     Invalid or corrupt uploads -> 400 (Review Focus #1). No model file is
     required: the rating path is deterministic color analysis on garment
     bands, with a pose-asset cache that degrades to the band fallback
-    offline.
+    offline. Successful ratings are journaled to the local history store
+    (best-effort: a save failure never fails the request).
     """
     data = await image.read()
     if not data:
         raise HTTPException(status_code=400, detail="empty upload")
     try:
-        return run_pipeline(data)
+        result = run_pipeline(data)
     except InvalidUploadError:
         raise HTTPException(status_code=400, detail="upload is not a valid image")
+    try:
+        # Journal the rating (photo bytes + result) after a successful rating.
+        # Best-effort: a disk failure must never fail the rating — the rating
+        # is the primary output, the journal is the convenience.
+        history.save_rating(data, image.filename, result)
+    except Exception:
+        pass
+    return result
